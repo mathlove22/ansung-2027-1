@@ -102,18 +102,18 @@ button {
 .app-header {
   position: sticky;
   top: 0;
-  z-index: 40;
-  background: rgba(255, 255, 255, 0.92);
+  z-index: 45;
+  background: rgba(255, 255, 255, 0.96);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--border);
-  height: var(--header-h);
+  min-height: var(--header-h);
 }
 
 .header-inner {
   max-width: 1180px;
   margin: 0 auto;
-  height: 100%;
-  padding: 0 16px;
+  min-height: var(--header-h);
+  padding: 8px 16px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1978,10 +1978,80 @@ button {
 
 @media (max-width: 768px) {
   .desktop-only { display: none !important; }
-  .mobile-only { display: grid; }
+  .mobile-only { display: inline-flex; }
+
+  /* Sticky 2-row Mobile Header: Brand + Reset on row 1, Full-width Role Tabs on row 2 (never blocked by bottom badges!) */
+  .header-inner {
+    flex-wrap: wrap;
+    padding: 8px 12px 10px;
+    gap: 8px;
+  }
+
+  .brand {
+    flex: 1;
+    order: 1;
+  }
+
+  .header-actions {
+    order: 2;
+  }
+
+  .role-tabs {
+    order: 3;
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1.35fr 1fr;
+    padding: 4px;
+    gap: 4px;
+    border-radius: 12px;
+  }
+
+  .role-dropdown-wrap {
+    width: 100%;
+  }
+
+  .role-tab {
+    width: 100%;
+    justify-content: center;
+    padding: 9px 6px;
+    min-height: 40px;
+    font-size: 13px;
+    gap: 4px;
+    white-space: nowrap;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  #school-role-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .role-icon {
+    display: none;
+  }
+
+  .nav-dropdown-menu {
+    position: fixed;
+    top: 112px;
+    left: 12px;
+    right: 12px;
+    transform: none;
+    width: auto;
+    max-height: 68vh;
+  }
+
+  @keyframes dropdownIn {
+    from { opacity: 0; transform: translateY(-6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
 
   .main-content {
-    padding: 14px 12px calc(var(--mobile-nav-h) + 28px);
+    padding: 14px 12px 96px;
+  }
+
+  .toast-container {
+    bottom: 24px;
   }
 
   .kpi-grid {

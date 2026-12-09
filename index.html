@@ -22,18 +22,18 @@
           </div>
         </div>
 
-        <!-- Desktop Role Switcher -->
-        <nav class="role-tabs desktop-only" aria-label="역할 선택">
+        <!-- Role Switcher (Top bar on Desktop, Full-width 2nd row inside sticky header on Mobile!) -->
+        <nav class="role-tabs" aria-label="역할 선택">
           <button class="role-tab" data-role="supervisor" type="button">
             <span class="role-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
             </span>
             <span>장학사</span>
           </button>
           <div class="role-dropdown-wrap" id="school-nav-dropdown-wrap">
             <button class="role-tab" id="school-role-btn" data-role="school" type="button" aria-haspopup="true" aria-expanded="false">
               <span class="role-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 21v-6h6v6"/></svg>
+                <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 21v-6h6v6"/></svg>
               </span>
               <span id="school-role-label">학교 담당자</span>
               <span id="school-alert-dot" class="nav-dot hidden"></span>
@@ -43,7 +43,7 @@
           </div>
           <button class="role-tab" data-role="instructor" type="button">
             <span class="role-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
             </span>
             <span>담당 강사</span>
           </button>
@@ -60,25 +60,6 @@
 
     <!-- Main Content Container -->
     <main id="main-content" class="main-content" role="main"></main>
-
-    <!-- Mobile Bottom Navigation -->
-    <nav class="mobile-nav mobile-only" aria-label="모바일 역할 전환">
-      <button class="mobile-nav-btn" data-role="supervisor" type="button">
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
-        <span>장학사</span>
-      </button>
-      <button class="mobile-nav-btn" id="mobile-school-role-btn" data-role="school" type="button">
-        <span class="mobile-icon-wrap">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 21v-6h6v6"/></svg>
-          <span id="mobile-school-alert-dot" class="nav-dot hidden"></span>
-        </span>
-        <span>학교 담당자 ▾</span>
-      </button>
-      <button class="mobile-nav-btn" data-role="instructor" type="button">
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
-        <span>담당 강사</span>
-      </button>
-    </nav>
   </div>
 
   <!-- Modal Overlay (for Schedule Change, Absence/Student Status, etc.) -->
