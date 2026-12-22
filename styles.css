@@ -1947,6 +1947,90 @@ button {
   flex-shrink: 0;
 }
 
+/* School Bulk Excused Diary Banners (시험기간 · 수학여행 · 체험학습) */
+.cal-school-event {
+  width: 100%;
+  text-align: left;
+  padding: 3px 6px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1.25;
+  background: #ede9fe;
+  border: 1px solid #c4b5fd;
+  color: #5b21b6;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background 0.12s;
+}
+.cal-school-event:hover {
+  background: #ddd6fe;
+}
+.cal-school-event.is-other-school {
+  background: #f5f3ff;
+  border-color: #ddd6fe;
+  color: #7c3aed;
+  font-weight: 700;
+}
+
+.cal-m-dot.school-event { background: #7c3aed; width: 8px; height: 8px; border-radius: 2px; }
+
+/* Supervisor Data Mode Control Bar */
+.sup-data-bar {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 12px 16px;
+  margin-bottom: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+/* Preset Chips inside Bulk Excused Modal */
+.preset-chip-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.preset-chip {
+  padding: 6px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-subtle);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  transition: all 0.12s;
+}
+
+.preset-chip:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.preset-chip.active {
+  background: #6d28d9;
+  border-color: #6d28d9;
+  color: #fff;
+}
+
+.impact-preview-box {
+  background: #f5f3ff;
+  border: 1px solid #ddd6fe;
+  color: #4c1d95;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  margin-bottom: 12px;
+}
+
 /* Mobile compact dots inside calendar cells */
 .cal-dots-mobile {
   display: none;

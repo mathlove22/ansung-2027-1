@@ -1,6 +1,6 @@
 // State management, 2027-1 semester schedule generator, attendance metrics & localStorage persistence
 (function () {
-  const STORAGE_KEY = 'ansung_joint_curriculum_2027_v5';
+  const STORAGE_KEY = 'ansung_joint_curriculum_2027_v6';
 
   const STATUS_META = {
     present:   { code: 'present',   label: '출석',   short: '출석',     symbol: '○',    countsAsAttended: true,  countsAsUnexcused: false, badgeClass: 'badge-green',  symClass: 'sym-present' },
@@ -127,7 +127,7 @@
     return Math.abs(h) % 1000;
   }
 
-  function buildInitialState() {
+  function buildBaseState() {
     const raw = window.ROSTER_DATA;
     const courses = raw.courses.map((c) => {
       const info = OFFICIAL_COURSE_INFO[c.id] || {};
@@ -145,22 +145,142 @@
 
     const students = raw.students.map((s) => ({
       ...s,
-      enrollmentStatus: 'active', // 'active' | 'withdrawn'
+      enrollmentStatus: 'active',
       statusNote: ''
     }));
 
-    // Sessions per course
     const sessionsByCourse = {};
-    courses.forEach((c) => {
-      sessionsByCourse[c.id] = generateSessionsForCourse(c);
-    });
-
-    // Attendance map: attendance[courseId][sessionNum][studentId] = { status, note, source, docNo, updatedAt }
     const attendance = {};
     courses.forEach((c) => {
+      sessionsByCourse[c.id] = generateSessionsForCourse(c);
       attendance[c.id] = {};
+    });
+
+    return {
+      version: 1,
+      dataMode: 'live', // 'live' (실사용 빈 상태) | 'demo' (예시 데이터)
+      meta: raw.meta,
+      courses,
+      students,
+      sessionsByCourse,
+      attendance,
+      scheduleChanges: [],
+      preRegistrations: [],
+      schoolEvents: [], // [{ id, school, category, title, startDate, endDate, targetGrade, docNo, note, createdAt }]
+      ui: {
+        role: 'school',
+        selectedSchool: '가온고등학교',
+        selectedCourseId: 'C01',
+        selectedSessionNum: 1
+      }
+    };
+  }
+
+  // Preview how many sessions/students a bulk school excused event will affect
+  function previewSchoolEventImpact(state, ev) {
+    const schoolStudents = state.students.filter((st) =>
+      st.school === ev.school &&
+      st.enrollmentStatus === 'active' &&
+      (!ev.targetGrade || ev.targetGrade === 'all' || st.grade === ev.targetGrade)
+    );
+    const affectedCourses = new Set();
+    let matchedSessions = 0;
+    let affectedEntries = 0;
+
+    const byCourse = {};
+    schoolStudents.forEach((st) => {
+      if (!byCourse[st.courseId]) byCourse[st.courseId] = [];
+      byCourse[st.courseId].push(st);
+    });
+
+    Object.entries(byCourse).forEach(([courseId, stus]) => {
+      const sessions = state.sessionsByCourse[courseId] || [];
+      sessions.forEach((sess) => {
+        if (sess.date >= ev.startDate && sess.date <= ev.endDate) {
+          affectedCourses.add(courseId);
+          matchedSessions++;
+          affectedEntries += stus.length;
+        }
+      });
+    });
+
+    return {
+      eligibleStudents: schoolStudents.length,
+      affectedCourses: affectedCourses.size,
+      matchedSessions,
+      affectedEntries
+    };
+  }
+
+  // Apply a bulk school excused event (시험기간 / 수학여행 / 체험학습) directly to all matching attendance cells
+  function applySchoolEventToAttendance(state, ev) {
+    const shortSchool = ev.school.replace('고등학교', '고');
+    const periodStr = ev.startDate === ev.endDate
+      ? formatShortDate(ev.startDate)
+      : `${Number(ev.startDate.split('-')[1])}.${Number(ev.startDate.split('-')[2])}~${Number(ev.endDate.split('-')[1])}.${Number(ev.endDate.split('-')[2])}`;
+    const gradeTag = ev.targetGrade && ev.targetGrade !== 'all' ? ` ${ev.targetGrade}` : '';
+    const noteText = `[${shortSchool}${gradeTag}] ${ev.title} (${periodStr})${ev.note ? ' · ' + ev.note : ''}`;
+
+    const schoolStudents = state.students.filter((st) =>
+      st.school === ev.school &&
+      st.enrollmentStatus === 'active' &&
+      (!ev.targetGrade || ev.targetGrade === 'all' || st.grade === ev.targetGrade)
+    );
+
+    let appliedCount = 0;
+    const byCourse = {};
+    schoolStudents.forEach((st) => {
+      if (!byCourse[st.courseId]) byCourse[st.courseId] = [];
+      byCourse[st.courseId].push(st);
+    });
+
+    Object.entries(byCourse).forEach(([courseId, stus]) => {
+      const sessions = state.sessionsByCourse[courseId] || [];
+      if (!state.attendance[courseId]) state.attendance[courseId] = {};
+      sessions.forEach((sess) => {
+        if (sess.date >= ev.startDate && sess.date <= ev.endDate) {
+          if (!state.attendance[courseId][sess.num]) state.attendance[courseId][sess.num] = {};
+          stus.forEach((stu) => {
+            state.attendance[courseId][sess.num][stu.id] = {
+              status: 'excused',
+              note: noteText,
+              source: 'school-event',
+              eventId: ev.id,
+              docNo: ev.docNo || '',
+              updatedAt: ev.createdAt || new Date().toLocaleString('ko-KR')
+            };
+            appliedCount++;
+          });
+        }
+      });
+    });
+
+    return appliedCount;
+  }
+
+  function removeSchoolEvent(state, eventId) {
+    state.schoolEvents = (state.schoolEvents || []).filter((e) => e.id !== eventId);
+    Object.values(state.attendance || {}).forEach((courseAtt) => {
+      Object.values(courseAtt || {}).forEach((sessAtt) => {
+        Object.keys(sessAtt || {}).forEach((stuId) => {
+          if (sessAtt[stuId]?.source === 'school-event' && sessAtt[stuId]?.eventId === eventId) {
+            delete sessAtt[stuId];
+          }
+        });
+      });
+    });
+  }
+
+  function buildInitialState() {
+    const base = buildBaseState();
+    base.dataMode = 'demo';
+    base.ui.selectedSessionNum = 4;
+    const { courses, students, sessionsByCourse, attendance, scheduleChanges, preRegistrations, schoolEvents } = base;
+
+    // Seed Sessions 1~3 realistic attendance for demo preview; Session 4 is active!
+    courses.forEach((c) => {
       const courseStudents = students.filter((s) => s.courseId === c.id);
-      const completedCount = 3; // Sessions 1~3 completed for demo preview; Session 4 is active!
+      const completedCount = 3;
 
       for (let sn = 1; sn <= completedCount; sn++) {
         attendance[c.id][sn] = {};
@@ -196,12 +316,10 @@
           };
         });
       }
-      // Initialize Session 4 empty map so pre-registered school absences can be placed in it
       attendance[c.id][4] = {};
     });
 
-    // Pre-register realistic Schedule Changes (so School Coordinator immediately sees alerts!)
-    const scheduleChanges = [];
+    // Pre-register realistic Schedule Changes
     function seedScheduleChange(courseId, sessionNum, newDate, newTime, newLocation, reason, changedBy) {
       const sess = sessionsByCourse[courseId]?.find((s) => s.num === sessionNum);
       if (!sess) return;
@@ -233,27 +351,23 @@
       });
     }
 
-    // Change 1: 반도체 기초 (C01, 오프라인, 가온고, 화요일 정규) Session 4 moved from Tue 3/30 to Sat 4/3
     seedScheduleChange(
       'C01', 4, '2027-04-03', '09:30~12:30', '가온고 반도체실습실',
       '강사(장*수) 대학 일정으로 화요일 야간 수업을 토요일 오전으로 이동 (기숙사 외출 확인 요망)',
       '장*수 (폴리텍대학교)'
     );
-    // Change 2: 물리학 실험 (C03, 오프라인, 안성여고, 목요일 정규) Session 4 moved from Thu 4/1 to Fri 4/2
     seedScheduleChange(
       'C03', 4, '2027-04-02', '18:30~21:30', '안성여고 물리실험실',
       '거점교 학사일정(학부모 총회)으로 목요일 → 금요일로 1일 순연',
       '한*택 (안성여고)'
     );
-    // Change 3: 인공지능 수학A (C07, 온라인, 가온고, 화요일 정규) Session 4 moved from Tue 3/30 to Wed 3/31
     seedScheduleChange(
       'C07', 4, '2027-03-31', '18:30~21:30', '온라인(실시간 쌍방향)',
       '강사 학교 평가 일정으로 화요일 수업을 수요일로 1일 이동',
       '고*수 (가온고)'
     );
 
-    // Pre-register realistic School Coordinator Absences & Student Changes for Session 4!
-    const preRegistrations = [];
+    // Pre-register individual absences for Session 4
     function seedPreReg(courseId, studentIndex, sessionNum, status, reason, docNo) {
       const courseStudents = students.filter((s) => s.courseId === courseId);
       const stu = courseStudents[studentIndex];
@@ -283,29 +397,58 @@
     seedPreReg('C02', 1, 4, 'excused', '조부상 경조사 인정결 (증빙서류 확인)', '안법고-2027-1184');
     seedPreReg('C07', 0, 4, 'excused', '학교 대표 수학경시대회 참가', '가온고-2027-3108');
 
-    // Seed 1 withdrawn student (학생 변동 예시)
+    // Seed 2 realistic Bulk School Excused Events (시험기간 / 수학여행) & apply to attendance!
+    const demoEvents = [
+      {
+        id: 'EVT-DEMO-1',
+        school: '가온고등학교',
+        category: '시험기간',
+        title: '1차 지필고사',
+        startDate: '2027-04-27',
+        endDate: '2027-04-30',
+        targetGrade: 'all',
+        docNo: '가온고-2027-4012',
+        note: '전학년 중간고사 기간 일괄 공결',
+        createdAt: '2027-03-29 09:00'
+      },
+      {
+        id: 'EVT-DEMO-2',
+        school: '안법고등학교',
+        category: '수학여행',
+        title: '2학년 수학여행',
+        startDate: '2027-04-14',
+        endDate: '2027-04-16',
+        targetGrade: '2학년',
+        docNo: '안법고-2027-2105',
+        note: '제주도 현장체험·수학여행',
+        createdAt: '2027-03-29 09:30'
+      },
+      {
+        id: 'EVT-DEMO-3',
+        school: '안성고등학교',
+        category: '시험기간',
+        title: '1차 지필고사',
+        startDate: '2027-04-28',
+        endDate: '2027-05-01',
+        targetGrade: 'all',
+        docNo: '안성고-2027-1820',
+        note: '중간고사 기간 일괄 공결',
+        createdAt: '2027-03-29 10:00'
+      }
+    ];
+    demoEvents.forEach((ev) => {
+      schoolEvents.push(ev);
+      applySchoolEventToAttendance(base, ev);
+    });
+
+    // Seed 1 withdrawn student
     const withdrawTarget = students.find((s) => s.courseId === 'C02' && s.courseSeq === 5);
     if (withdrawTarget) {
       withdrawTarget.enrollmentStatus = 'withdrawn';
       withdrawTarget.statusNote = '2027-03-24 타 지역 전출로 인한 수강 철회';
     }
 
-    return {
-      version: 1,
-      meta: raw.meta,
-      courses,
-      students,
-      sessionsByCourse,
-      attendance,
-      scheduleChanges,
-      preRegistrations,
-      ui: {
-        role: 'school', // Default to School Coordinator so normal users don't hit Supervisor PIN on open
-        selectedSchool: '가온고등학교',
-        selectedCourseId: 'C01',
-        selectedSessionNum: 4
-      }
-    };
+    return base;
   }
 
   function loadState() {
@@ -314,6 +457,8 @@
       if (saved) {
         const parsed = JSON.parse(saved);
         if (parsed && parsed.version === 1 && Array.isArray(parsed.courses) && parsed.courses.length === 16) {
+          if (!Array.isArray(parsed.schoolEvents)) parsed.schoolEvents = [];
+          if (!parsed.dataMode) parsed.dataMode = 'demo';
           return parsed;
         }
       }
@@ -533,11 +678,21 @@
     HOLIDAYS_2027,
     loadState,
     saveState,
-    resetState() {
-      const fresh = buildInitialState();
-      saveState(fresh);
-      return fresh;
+    resetToCleanLive(prevUi) {
+      const clean = buildBaseState();
+      if (prevUi) clean.ui = { ...clean.ui, ...prevUi, selectedSessionNum: 1 };
+      saveState(clean);
+      return clean;
     },
+    loadDemoData(prevUi) {
+      const demo = buildInitialState();
+      if (prevUi) demo.ui = { ...demo.ui, ...prevUi, selectedSessionNum: 4 };
+      saveState(demo);
+      return demo;
+    },
+    previewSchoolEventImpact,
+    applySchoolEventToAttendance,
+    removeSchoolEvent,
     formatShortDate,
     getDayName,
     getStudentStats,

@@ -28,16 +28,17 @@
     supStuSchoolFilter: 'all',
     supStuSearch: '',
 
-    schoolTab: 'schedule', // 'schedule' (월간 달력) | 'students'
+    schoolTab: 'schedule', // 'schedule' (월간 달력) | 'excused' (일괄 공결) | 'students'
     schoolAlertsExpanded: false,
     schoolStudentSearch: '',
     schoolCourseFilter: 'all',
 
-    // Calendar state (default 2027-04 so 3/30, 3/31, 4/1, 4/2, 4/3 moved classes all appear in week 1!)
+    // Calendar state (default 2027-04 so 3/30, 3/31, 4/1, 4/2, 4/3 moved classes + 4/27~4/30 exams show!)
     calYear: 2027,
     calMonth: 4, // 1..12
     calFilter: 'all', // 'all' | '오프라인' | '온라인' | 'changed'
-    calSelectedDate: '2027-04-01',
+    calShowAllSchoolEvents: true, // Show other schools' exam/trip schedules on diary too!
+    calSelectedDate: '2027-04-27',
 
     printCourseId: null,
     printSigMode: 'blank', // 'blank' (수기 서명칸 권장) | 'digital' (전자서명 포함)
@@ -122,6 +123,12 @@
     const brandSub = document.querySelector('.brand-sub');
     if (brandSub) {
       brandSub.textContent = `2027학년도 1학기 · ${state.courses.length}강좌 ${state.students.length}명`;
+    }
+
+    const modePill = document.getElementById('data-mode-pill');
+    if (modePill) {
+      const isDemo = state.dataMode === 'demo';
+      modePill.classList.toggle('hidden', !isDemo);
     }
 
     const shortSchool = state.ui.selectedSchool.replace('고등학교', '고');
@@ -353,8 +360,30 @@
       const dow = d.getDay();
       const holidayName = Store.HOLIDAYS_2027[iso] || '';
       const evs = eventsByDate[iso] || [];
+      const daySchoolEvs = (state.schoolEvents || []).filter((se) => {
+        if (!(se.startDate <= iso && iso <= se.endDate)) return false;
+        if (!schoolFilter) return true; // Supervisor sees all schools
+        return viewState.calShowAllSchoolEvents ? true : (se.school === schoolFilter);
+      }).sort((a, b) => {
+        if (schoolFilter && a.school === schoolFilter && b.school !== schoolFilter) return -1;
+        if (schoolFilter && b.school === schoolFilter && a.school !== schoolFilter) return 1;
+        return a.school.localeCompare(b.school, 'ko');
+      });
+
       const hasMoved = evs.some((e) => e.kind === 'moved-to' || e.kind === 'moved-from');
       const isSelected = viewState.calSelectedDate === iso;
+
+      const schoolEvDesktopHtml = daySchoolEvs.map((se) => {
+        const isMine = !schoolFilter || se.school === schoolFilter;
+        const icon = se.category === '시험기간' ? '📝' : (se.category === '수학여행' ? '🚌' : '🎒');
+        const shortSch = se.school.replace('고등학교', '고');
+        const gradeTag = se.targetGrade && se.targetGrade !== 'all' ? `(${se.targetGrade.replace('학년', '')})` : '';
+        return `
+          <button type="button" class="cal-school-event ${isMine ? '' : 'is-other-school'}" data-cal-school-event="${se.id}" title="${esc(se.school)} ${esc(se.title)} (${se.startDate}~${se.endDate})">
+            ${icon} ${esc(shortSch)} ${esc(se.title)}${gradeTag}
+          </button>
+        `;
+      }).join('');
 
       const evDesktopHtml = evs.map((ev) => {
         const cls = ev.kind === 'moved-to'
@@ -383,14 +412,17 @@
         `;
       }).join('');
 
-      const dotsHtml = evs.slice(0, 6).map((ev) => {
-        const dCls = ev.kind === 'moved-to'
-          ? 'moved-to'
-          : ev.kind === 'moved-from'
-            ? 'moved-from'
-            : (ev.course.mode === '오프라인' ? 'offline' : 'online');
-        return `<span class="cal-m-dot ${dCls}"></span>`;
-      }).join('');
+      const dotsHtml = [
+        ...daySchoolEvs.slice(0, 2).map(() => '<span class="cal-m-dot school-event"></span>'),
+        ...evs.slice(0, 5).map((ev) => {
+          const dCls = ev.kind === 'moved-to'
+            ? 'moved-to'
+            : ev.kind === 'moved-from'
+              ? 'moved-from'
+              : (ev.course.mode === '오프라인' ? 'offline' : 'online');
+          return `<span class="cal-m-dot ${dCls}"></span>`;
+        })
+      ].join('');
 
       cellsHtml.push(`
         <div class="cal-cell ${inMonth ? '' : 'other-month'} ${holidayName ? 'is-holiday' : ''} ${hasMoved ? 'has-moved' : ''} ${isSelected ? 'selected-day' : ''}" data-cal-date="${iso}">
@@ -398,9 +430,9 @@
             <span class="cal-date-num ${holidayName ? 'hol' : (dow === 0 ? 'sun' : dow === 6 ? 'sat' : '')}">
               ${inMonth ? d.getDate() : `${d.getMonth() + 1}/${d.getDate()}`}
             </span>
-            ${holidayName ? `<span class="cal-holiday-label">${esc(holidayName)}</span>` : (evs.length > 0 ? `<span class="mobile-only" style="font-size:9.5px;font-weight:700;color:var(--text-muted);">${evs.length}</span>` : '')}
+            ${holidayName ? `<span class="cal-holiday-label">${esc(holidayName)}</span>` : ((evs.length + daySchoolEvs.length) > 0 ? `<span class="mobile-only" style="font-size:9.5px;font-weight:700;color:var(--text-muted);">${evs.length + daySchoolEvs.length}</span>` : '')}
           </div>
-          <div class="cal-events-desktop">${evDesktopHtml}</div>
+          <div class="cal-events-desktop">${schoolEvDesktopHtml}${evDesktopHtml}</div>
           <div class="cal-dots-mobile">${dotsHtml}</div>
         </div>
       `);
@@ -408,14 +440,31 @@
 
     const selIso = viewState.calSelectedDate;
     const selEvs = eventsByDate[selIso] || [];
+    const selSchoolEvs = (state.schoolEvents || []).filter((se) => {
+      if (!(se.startDate <= selIso && selIso <= se.endDate)) return false;
+      if (!schoolFilter) return true;
+      return viewState.calShowAllSchoolEvents ? true : (se.school === schoolFilter);
+    });
     const selHoliday = Store.HOLIDAYS_2027[selIso] || '';
     const mobileAgendaHtml = `
       <div class="cal-mobile-agenda">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
           <strong style="font-size:14.5px;">${selIso} (${Store.getDayName(selIso)}요일)${selHoliday ? ` · ${selHoliday}` : ''}</strong>
-          <span class="badge badge-gray">수업 ${selEvs.length}건</span>
+          <span class="badge badge-gray">일정 ${selSchoolEvs.length + selEvs.length}건</span>
         </div>
-        ${selEvs.length === 0
+        ${selSchoolEvs.length > 0 ? `
+          <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px;">
+            ${selSchoolEvs.map((se) => {
+              const icon = se.category === '시험기간' ? '📝' : (se.category === '수학여행' ? '🚌' : '🎒');
+              return `
+                <button type="button" class="cal-school-event" style="padding:9px 11px;font-size:12.5px;white-space:normal;" data-cal-school-event="${se.id}">
+                  ${icon} <strong>${esc(se.school.replace('고등학교', '고'))} ${esc(se.title)}</strong> (${se.targetGrade === 'all' ? '전학년' : esc(se.targetGrade)} · ${Store.formatShortDate(se.startDate)}~${Store.formatShortDate(se.endDate)} 일괄 공결)
+                </button>
+              `;
+            }).join('')}
+          </div>
+        ` : ''}
+        ${selEvs.length === 0 && selSchoolEvs.length === 0
           ? `<div style="font-size:13px;color:var(--text-muted);padding:10px 0;">${selHoliday ? '공휴일 휴강입니다.' : '이 날짜에 예정된 수업이 없습니다. 다른 날짜를 터치해 보세요.'}</div>`
           : `<div style="display:flex;flex-direction:column;gap:8px;">
               ${selEvs.map((ev) => {
@@ -461,16 +510,21 @@
             <button type="button" class="chip ${viewState.calFilter === '오프라인' ? 'active' : ''}" data-cal-filter="오프라인">오프라인 (외출)</button>
             <button type="button" class="chip ${viewState.calFilter === '온라인' ? 'active' : ''}" data-cal-filter="온라인">온라인</button>
             <button type="button" class="chip ${viewState.calFilter === 'changed' ? 'active' : ''}" data-cal-filter="changed">★ 변경된 수업만</button>
+            ${schoolFilter ? `
+              <button type="button" class="chip ${viewState.calShowAllSchoolEvents ? 'active' : ''}" id="cal-toggle-other-schools">
+                📝 타교 시험·행사 함께 보기
+              </button>
+            ` : ''}
           </div>
         </div>
 
         <div class="cal-legend">
+          <span class="cal-legend-item"><span class="cal-dot" style="background:#7c3aed;"></span>학교 시험·수학여행(일괄공결)</span>
           <span class="cal-legend-item"><span class="cal-dot" style="background:#10b981;"></span>오프라인(외출)</span>
           <span class="cal-legend-item"><span class="cal-dot" style="background:#2563eb;"></span>온라인</span>
-          <span class="cal-legend-item"><span class="cal-dot" style="background:#f97316;"></span>일정 변경(이동 도착)</span>
-          <span class="cal-legend-item"><span class="cal-dot" style="background:#9ca3af;"></span>원일정(다른 날로 이동됨)</span>
-          <span class="cal-legend-item" style="color:#dc2626;">● 공휴일 휴강 (3단위 16회·48차시 / 2단위 32차시)</span>
-          <span style="margin-left:auto;font-weight:700;color:var(--primary);">※ 과목을 클릭하면 참여 학생 명단이 열립니다</span>
+          <span class="cal-legend-item"><span class="cal-dot" style="background:#f97316;"></span>일정 변경</span>
+          <span class="cal-legend-item" style="color:#dc2626;">● 공휴일 휴강</span>
+          <span style="margin-left:auto;font-weight:700;color:var(--primary);">※ 과목/일정 클릭 시 상세 확인</span>
         </div>
 
         <div class="cal-weekdays">
@@ -531,11 +585,23 @@
       });
     });
 
+    document.getElementById('cal-toggle-other-schools')?.addEventListener('click', () => {
+      viewState.calShowAllSchoolEvents = !viewState.calShowAllSchoolEvents;
+      render();
+    });
+
     mainEl.querySelectorAll('.cal-cell[data-cal-date]').forEach((cell) => {
       cell.addEventListener('click', (e) => {
-        if (e.target.closest('[data-cal-course]')) return;
+        if (e.target.closest('[data-cal-course]') || e.target.closest('[data-cal-school-event]')) return;
         viewState.calSelectedDate = cell.dataset.calDate;
         render();
+      });
+    });
+
+    mainEl.querySelectorAll('[data-cal-school-event]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openSchoolEventDetailModal(btn.dataset.calSchoolEvent, schoolFilter);
       });
     });
 
@@ -677,6 +743,266 @@
 ${changeLine}■ 수업 장소: ${sess.location}
 ■ 참여 학생(${students.length}명): ${students.map((s) => s.name).join(', ')}`;
       copyText(msg, '수업 및 참여 명단 안내문이 복사되었습니다!');
+    });
+  }
+
+  // =========================================================================
+  // MODAL 3B: 학교 일괄 공결 등록 (시험기간 · 수학여행 · 체험학습) & 상세 모달
+  // =========================================================================
+  function openBulkExcusedModal(schoolName) {
+    const allSchools = Array.from(new Set(state.students.map((s) => s.school))).sort((a, b) => a.localeCompare(b, 'ko'));
+    const canPickSchool = !schoolName && isSupervisorUnlocked();
+    const initialSchool = schoolName || state.ui.selectedSchool || allSchools[0];
+
+    const presets = [
+      { category: '시험기간', title: '1차 지필고사', days: 4, grade: 'all' },
+      { category: '시험기간', title: '2차 지필고사', days: 4, grade: 'all' },
+      { category: '수학여행', title: '수학여행', days: 3, grade: '2학년' },
+      { category: '체험학습', title: '현장체험학습', days: 1, grade: 'all' },
+      { category: '학교행사', title: '학교 공식행사', days: 1, grade: 'all' }
+    ];
+
+    modalRoot.innerHTML = `
+      <div class="modal-panel" style="max-width:520px;">
+        <div class="modal-header">
+          <div>
+            <h3 class="modal-title">학교 일괄 공결 등록</h3>
+            <div style="font-size:12.5px;color:var(--text-secondary);margin-top:2px;">
+              시험기간·수학여행·체험학습 기간을 올리면 달력에 표시되고 출석부에 자동 공결 처리됩니다.
+            </div>
+          </div>
+          <button type="button" class="modal-close" id="modal-close-btn" aria-label="닫기">&times;</button>
+        </div>
+
+        <form id="bulk-excused-form">
+          <div class="form-group">
+            <label class="form-label">소속 학교</label>
+            ${canPickSchool ? `
+              <select id="bulk-school" class="select-control">
+                ${allSchools.map((sc) => `<option value="${esc(sc)}" ${sc === initialSchool ? 'selected' : ''}>${esc(sc)}</option>`).join('')}
+              </select>
+            ` : `
+              <input id="bulk-school" class="input-control" type="text" value="${esc(initialSchool)}" readonly style="background:var(--surface-subtle);font-weight:700;" />
+            `}
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">공결 사유 빠른 선택</label>
+            <div class="preset-chip-grid" id="bulk-preset-grid">
+              ${presets.map((p, i) => `
+                <button type="button" class="preset-chip ${i === 0 ? 'active' : ''}" data-preset-idx="${i}">
+                  ${p.category === '시험기간' ? '📝' : p.category === '수학여행' ? '🚌' : '🎒'} ${esc(p.title)}
+                </button>
+              `).join('')}
+            </div>
+          </div>
+
+          <div class="form-row-2">
+            <div class="form-group">
+              <label class="form-label" for="bulk-category">구분</label>
+              <select id="bulk-category" class="select-control">
+                <option value="시험기간" selected>시험기간 (지필고사)</option>
+                <option value="수학여행">수학여행</option>
+                <option value="체험학습">체험학습</option>
+                <option value="학교행사">기타 학교 공식행사</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="bulk-title">일정 명칭 (달력 표기)</label>
+              <input id="bulk-title" class="input-control" type="text" value="1차 지필고사" placeholder="예: 1차 지필고사, 2학년 수학여행" required />
+            </div>
+          </div>
+
+          <div class="form-row-2">
+            <div class="form-group">
+              <label class="form-label" for="bulk-start">시작일</label>
+              <input id="bulk-start" class="input-control" type="date" value="2027-04-27" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="bulk-end">종료일</label>
+              <input id="bulk-end" class="input-control" type="date" value="2027-04-30" required />
+            </div>
+          </div>
+
+          <div style="display:flex;align-items:center;gap:6px;margin:-6px 0 12px;flex-wrap:wrap;">
+            <span style="font-size:11.5px;color:var(--text-muted);font-weight:600;">기간 빠른 설정:</span>
+            <button type="button" class="btn btn-outline btn-sm" style="min-height:28px;font-size:11.5px;" data-bulk-days="1">1일</button>
+            <button type="button" class="btn btn-outline btn-sm" style="min-height:28px;font-size:11.5px;" data-bulk-days="3">3일간</button>
+            <button type="button" class="btn btn-outline btn-sm" style="min-height:28px;font-size:11.5px;" data-bulk-days="4">4일간</button>
+            <button type="button" class="btn btn-outline btn-sm" style="min-height:28px;font-size:11.5px;" data-bulk-days="5">5일간</button>
+          </div>
+
+          <div class="form-row-2">
+            <div class="form-group">
+              <label class="form-label" for="bulk-grade">적용 대상 학년</label>
+              <select id="bulk-grade" class="select-control">
+                <option value="all" selected>전학년 전체</option>
+                <option value="1학년">1학년만</option>
+                <option value="2학년">2학년만</option>
+                <option value="3학년">3학년만</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="bulk-doc">공문 번호 (선택)</label>
+              <input id="bulk-doc" class="input-control" type="text" placeholder="예: 가온고-2027-4012" />
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="bulk-note">비고 (선택)</label>
+            <input id="bulk-note" class="input-control" type="text" placeholder="예: 중간고사 기간 전학년 일괄 공결" />
+          </div>
+
+          <div id="bulk-impact-box" class="impact-preview-box"></div>
+
+          <div class="modal-footer">
+            <button type="button" class="btn btn-outline" id="modal-cancel-btn">취소</button>
+            <button type="submit" class="btn btn-primary">달력 등록 & 일괄 공결 적용</button>
+          </div>
+        </form>
+      </div>
+    `;
+
+    modalRoot.classList.remove('hidden');
+    const closeModal = () => modalRoot.classList.add('hidden');
+    document.getElementById('modal-close-btn')?.addEventListener('click', closeModal);
+    document.getElementById('modal-cancel-btn')?.addEventListener('click', closeModal);
+
+    const schoolEl = document.getElementById('bulk-school');
+    const catEl = document.getElementById('bulk-category');
+    const titleEl = document.getElementById('bulk-title');
+    const startEl = document.getElementById('bulk-start');
+    const endEl = document.getElementById('bulk-end');
+    const gradeEl = document.getElementById('bulk-grade');
+    const impactBox = document.getElementById('bulk-impact-box');
+
+    function setDurationDays(days) {
+      if (!startEl.value) return;
+      const [y, m, d] = startEl.value.split('-').map(Number);
+      const endDate = new Date(y, m - 1, d + (days - 1));
+      const iso = `${endDate.getFullYear()}-${String(endDate.getMonth() + 1).padStart(2, '0')}-${String(endDate.getDate()).padStart(2, '0')}`;
+      endEl.value = iso;
+      updateImpact();
+    }
+
+    function updateImpact() {
+      const sDate = startEl.value;
+      const eDate = endEl.value;
+      if (!sDate || !eDate || eDate < sDate) {
+        impactBox.innerHTML = '종료일은 시작일과 같거나 이후 날짜로 선택해 주세요.';
+        return;
+      }
+      const imp = Store.previewSchoolEventImpact(state, {
+        school: schoolEl.value,
+        startDate: sDate,
+        endDate: eDate,
+        targetGrade: gradeEl.value
+      });
+      const daySpan = Math.round((new Date(eDate) - new Date(sDate)) / 86400000) + 1;
+      impactBox.innerHTML = `
+        <strong>자동 반영 미리보기 (${daySpan}일간 · ${esc(schoolEl.value.replace('고등학교', '고'))} ${gradeEl.value === 'all' ? '전학년' : esc(gradeEl.value)}):</strong><br/>
+        해당 기간에 열리는 공동교육과정 <strong>${imp.affectedCourses}개 강좌 (${imp.matchedSessions}회차)</strong>에 수강 중인
+        학생 총 <strong>${imp.affectedEntries}건(연인원)</strong>이 출석부에 자동으로 <strong>'인정결(학교일정)'</strong> 처리되며, 월간 달력(다이어리)에 모든 학교가 볼 수 있게 표시됩니다.
+      `;
+    }
+
+    modalRoot.querySelectorAll('[data-preset-idx]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const p = presets[Number(btn.dataset.presetIdx)];
+        modalRoot.querySelectorAll('[data-preset-idx]').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        catEl.value = p.category;
+        titleEl.value = p.title;
+        gradeEl.value = p.grade;
+        setDurationDays(p.days);
+      });
+    });
+
+    modalRoot.querySelectorAll('[data-bulk-days]').forEach((btn) => {
+      btn.addEventListener('click', () => setDurationDays(Number(btn.dataset.bulkDays)));
+    });
+
+    [schoolEl, startEl, endEl, gradeEl].forEach((el) => el?.addEventListener('change', updateImpact));
+    updateImpact();
+
+    document.getElementById('bulk-excused-form')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (endEl.value < startEl.value) {
+        showToast('종료일이 시작일보다 빠를 수 없습니다.');
+        return;
+      }
+      const ev = {
+        id: 'EVT-' + Date.now().toString().slice(-6),
+        school: schoolEl.value,
+        category: catEl.value,
+        title: titleEl.value.trim() || catEl.value,
+        startDate: startEl.value,
+        endDate: endEl.value,
+        targetGrade: gradeEl.value,
+        docNo: document.getElementById('bulk-doc').value.trim(),
+        note: document.getElementById('bulk-note').value.trim(),
+        createdAt: new Date().toLocaleString('ko-KR')
+      };
+      if (!Array.isArray(state.schoolEvents)) state.schoolEvents = [];
+      state.schoolEvents.unshift(ev);
+      const count = Store.applySchoolEventToAttendance(state, ev);
+      // Jump calendar to that month so user immediately sees it on the diary!
+      const [sy, sm] = ev.startDate.split('-').map(Number);
+      viewState.calYear = sy;
+      viewState.calMonth = sm;
+      viewState.calSelectedDate = ev.startDate;
+      persist();
+      closeModal();
+      showToast(`[${ev.school.replace('고등학교', '고')}] ${ev.title} 등록 완료 — 출석부 ${count}건 자동 인정결 반영!`);
+      render();
+    });
+  }
+
+  function openSchoolEventDetailModal(eventId, viewerSchool) {
+    const ev = (state.schoolEvents || []).find((e) => e.id === eventId);
+    if (!ev) return;
+    const imp = Store.previewSchoolEventImpact(state, ev);
+    const daySpan = Math.round((new Date(ev.endDate) - new Date(ev.startDate)) / 86400000) + 1;
+    const canDelete = isSupervisorUnlocked() || (viewerSchool && viewerSchool === ev.school);
+    const icon = ev.category === '시험기간' ? '📝' : (ev.category === '수학여행' ? '🚌' : '🎒');
+
+    modalRoot.innerHTML = `
+      <div class="modal-panel" style="max-width:460px;">
+        <div class="modal-header">
+          <div>
+            <div style="display:flex;gap:6px;margin-bottom:4px;">
+              <span class="badge badge-purple">${icon} ${esc(ev.category)} (일괄 공결)</span>
+              <span class="badge badge-gray">${ev.targetGrade === 'all' ? '전학년' : esc(ev.targetGrade)}</span>
+            </div>
+            <h3 class="modal-title">${esc(ev.school)} · ${esc(ev.title)}</h3>
+          </div>
+          <button type="button" class="modal-close" id="modal-close-btn" aria-label="닫기">&times;</button>
+        </div>
+
+        <div style="padding:12px 14px;background:var(--surface-subtle);border-radius:10px;font-size:13.5px;line-height:1.65;margin-bottom:14px;">
+          <div><strong>기간:</strong> ${ev.startDate} (${Store.getDayName(ev.startDate)}) ~ ${ev.endDate} (${Store.getDayName(ev.endDate)}) · <strong>${daySpan}일간</strong></div>
+          <div><strong>출석부 자동 반영:</strong> ${imp.affectedCourses}개 강좌 (${imp.matchedSessions}회차) · 총 ${imp.affectedEntries}건 인정결 처리</div>
+          ${ev.docNo ? `<div><strong>공문 번호:</strong> ${esc(ev.docNo)}</div>` : ''}
+          ${ev.note ? `<div><strong>비고:</strong> ${esc(ev.note)}</div>` : ''}
+        </div>
+
+        <div class="modal-footer">
+          ${canDelete ? `<button type="button" class="btn btn-danger-outline btn-sm" id="btn-del-school-event">일정 삭제 (공결 해제)</button>` : ''}
+          <button type="button" class="btn btn-primary btn-sm" id="modal-ok-btn">확인</button>
+        </div>
+      </div>
+    `;
+    modalRoot.classList.remove('hidden');
+    const closeModal = () => modalRoot.classList.add('hidden');
+    document.getElementById('modal-close-btn')?.addEventListener('click', closeModal);
+    document.getElementById('modal-ok-btn')?.addEventListener('click', closeModal);
+    document.getElementById('btn-del-school-event')?.addEventListener('click', () => {
+      if (!confirm(`[${ev.school}] ${ev.title} 일괄 공결을 삭제할까요?\n자동 반영된 인정결 표시도 함께 해제됩니다.`)) return;
+      Store.removeSchoolEvent(state, ev.id);
+      persist();
+      closeModal();
+      showToast('일괄 공결 일정이 삭제되고 자동 공결 처리가 해제되었습니다.');
+      render();
     });
   }
 
@@ -967,14 +1293,40 @@ ${changeLine}■ 수업 장소: ${sess.location}
         `;
       }).join('');
 
+      const schoolEvLogsHtml = (state.schoolEvents || []).map((ev) => {
+        const imp = Store.previewSchoolEventImpact(state, ev);
+        const icon = ev.category === '시험기간' ? '📝' : (ev.category === '수학여행' ? '🚌' : '🎒');
+        return `
+          <div class="student-manage-card">
+            <div>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px;">
+                <span class="badge badge-purple">${icon} ${esc(ev.category)}</span>
+                <strong>${esc(ev.school)} · ${esc(ev.title)}</strong>
+                <span class="badge badge-gray">${ev.targetGrade === 'all' ? '전학년' : esc(ev.targetGrade)}</span>
+              </div>
+              <div style="font-size:12.5px;color:var(--text-secondary);">
+                기간: <strong>${Store.formatShortDate(ev.startDate)} ~ ${Store.formatShortDate(ev.endDate)}</strong> · 자동 인정결 ${imp.affectedEntries}건 (${imp.affectedCourses}강좌)${ev.docNo ? ` · 공문: ${esc(ev.docNo)}` : ''}
+              </div>
+            </div>
+            <button type="button" class="btn btn-danger-outline btn-sm" data-del-bulk-event="${ev.id}">삭제</button>
+          </div>
+        `;
+      }).join('');
+
       tabContentHtml = `
+        <div class="section-header">
+          <h3 class="section-title">학교별 일괄 공결 (시험·수학여행·체험학습) (${(state.schoolEvents || []).length}건)</h3>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-sup-add-bulk-event">+ 학교 일괄 공결 등록</button>
+        </div>
+        <div class="student-manage-list" style="margin-bottom:20px;">${schoolEvLogsHtml || '<div class="empty-state">등록된 학교 일괄 공결 일정이 없습니다.</div>'}</div>
         <div class="section-header"><h3 class="section-title">시간표 변동 내역 (${state.scheduleChanges.length}건)</h3></div>
         <div class="alert-stack">${changesHtml || '<div class="empty-state">등록된 시간표 변동이 없습니다.</div>'}</div>
-        <div class="section-header" style="margin-top:20px;"><h3 class="section-title">학교 사전등록 결시·변동 내역 (${state.preRegistrations.length}건)</h3></div>
-        <div class="student-manage-list">${preRegsHtml || '<div class="empty-state">사전 등록된 결시 내역이 없습니다.</div>'}</div>
+        <div class="section-header" style="margin-top:20px;"><h3 class="section-title">개별 사전등록 결시 내역 (${state.preRegistrations.length}건)</h3></div>
+        <div class="student-manage-list">${preRegsHtml || '<div class="empty-state">사전 등록된 개별 결시 내역이 없습니다.</div>'}</div>
       `;
     }
 
+    const isDemoMode = state.dataMode === 'demo';
     mainEl.innerHTML = `
       <div class="page-head">
         <div>
@@ -982,7 +1334,7 @@ ${changeLine}■ 수업 장소: ${sess.location}
             <span>교육지원청 통합 대시보드</span>
             <span class="badge badge-green">장학사 인증됨</span>
           </h2>
-          <p class="page-desc">2027학년도 1학기 안성 공동교육과정 전체 출석률·일정 변동·학생 등록/제외 관리</p>
+          <p class="page-desc">2027학년도 1학기 안성 공동교육과정 전체 출석률·일정 변동·학생 관리·데이터 모드 설정</p>
         </div>
         <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
           <div class="segmented-control">
@@ -990,9 +1342,27 @@ ${changeLine}■ 수업 장소: ${sess.location}
             <button type="button" class="seg-btn ${viewState.supervisorTab === 'calendar' ? 'active' : ''}" data-sup-tab="calendar">월간 달력</button>
             <button type="button" class="seg-btn ${viewState.supervisorTab === 'schools' ? 'active' : ''}" data-sup-tab="schools">학교별</button>
             <button type="button" class="seg-btn ${viewState.supervisorTab === 'students' ? 'active' : ''}" data-sup-tab="students">학생 관리 (${stats.totalStudents})</button>
-            <button type="button" class="seg-btn ${viewState.supervisorTab === 'logs' ? 'active' : ''}" data-sup-tab="logs">변동·결시</button>
+            <button type="button" class="seg-btn ${viewState.supervisorTab === 'logs' ? 'active' : ''}" data-sup-tab="logs">공결·변동</button>
           </div>
           <button type="button" class="btn btn-outline btn-sm" id="btn-sup-lock" title="장학사 권한 잠금">🔒 잠금</button>
+        </div>
+      </div>
+
+      <!-- Supervisor-Only Data Mode Control Bar (실사용 초기화 / 예시 데이터 불러오기) -->
+      <div class="sup-data-bar">
+        <div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:13px;">
+          <span class="badge ${isDemoMode ? 'badge-amber' : 'badge-green'}">
+            ${isDemoMode ? '예시 데이터 체험 모드' : '실사용 운영 모드 (깨끗한 출석부)'}
+          </span>
+          <span style="color:var(--text-secondary);">
+            ${isDemoMode
+              ? '시연용 예시 출결·일정변동·시험기간 공결이 로드되어 있습니다.'
+              : '예시 기록이 비워진 실제 학기 운영 상태입니다. (16강좌 262명 명단 유지)'}
+          </span>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;">
+          <button type="button" class="btn btn-outline btn-sm" id="btn-sup-load-demo">예시 데이터 불러오기</button>
+          <button type="button" class="btn btn-danger-outline btn-sm" id="btn-sup-clean-live">실사용 초기화 (출결·변동 비우기)</button>
         </div>
       </div>
 
@@ -1054,6 +1424,38 @@ ${changeLine}■ 수업 장소: ${sess.location}
       setSupervisorUnlocked(false);
       showToast('장학사 권한이 잠겼습니다.');
       render();
+    });
+
+    document.getElementById('btn-sup-load-demo')?.addEventListener('click', () => {
+      if (!confirm('시연용 예시 데이터(1~3회차 출결, 일정 변동 3건, 시험·수학여행 일괄 공결 3건)를 불러올까요?\n현재 저장된 출결·변동 내역은 예시 데이터로 덮어씌워집니다.')) return;
+      state = Store.loadDemoData(state.ui);
+      viewState.calYear = 2027;
+      viewState.calMonth = 4;
+      showToast('시연용 예시 데이터를 불러왔습니다.');
+      render();
+    });
+
+    document.getElementById('btn-sup-clean-live')?.addEventListener('click', () => {
+      if (!confirm('실제 2027-1학기 운영을 위해 모든 예시 출결·일정변동·공결 기록을 깨끗하게 비울까요?\n(16개 강좌와 262명 학생 명단, 공휴일 제외 정규 시간표는 그대로 유지됩니다.)')) return;
+      state = Store.resetToCleanLive(state.ui);
+      showToast('실사용 운영 모드로 초기화되었습니다. (출결·변동 0건)');
+      render();
+    });
+
+    document.getElementById('btn-sup-add-bulk-event')?.addEventListener('click', () => {
+      openBulkExcusedModal(null);
+    });
+
+    mainEl.querySelectorAll('[data-del-bulk-event]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const ev = (state.schoolEvents || []).find((e) => e.id === btn.dataset.delBulkEvent);
+        if (!ev) return;
+        if (!confirm(`[${ev.school}] ${ev.title} 일괄 공결을 삭제할까요?`)) return;
+        Store.removeSchoolEvent(state, ev.id);
+        persist();
+        showToast('학교 일괄 공결 일정이 삭제되었습니다.');
+        render();
+      });
     });
 
     if (viewState.supervisorTab === 'students') {
@@ -1296,9 +1698,55 @@ ${changeLine}■ 수업 장소: ${sess.location}
     }).join('');
 
     let tabBody = '';
+    const mySchoolEvents = (state.schoolEvents || []).filter((e) => e.school === selectedSchool);
+    const otherSchoolEvents = (state.schoolEvents || []).filter((e) => e.school !== selectedSchool);
 
     if (viewState.schoolTab === 'schedule') {
       tabBody = renderMonthlyCalendarHtml(schoolCourses, selectedSchool);
+    } else if (viewState.schoolTab === 'excused') {
+      const renderEventCard = (ev, allowDel) => {
+        const imp = Store.previewSchoolEventImpact(state, ev);
+        const daySpan = Math.round((new Date(ev.endDate) - new Date(ev.startDate)) / 86400000) + 1;
+        const icon = ev.category === '시험기간' ? '📝' : (ev.category === '수학여행' ? '🚌' : '🎒');
+        return `
+          <div class="student-manage-card">
+            <div style="flex:1;min-width:200px;">
+              <div style="display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:4px;">
+                <span class="badge badge-purple">${icon} ${esc(ev.category)}</span>
+                <strong style="font-size:15px;">${esc(ev.school.replace('고등학교', '고'))} · ${esc(ev.title)}</strong>
+                <span class="badge badge-gray">${ev.targetGrade === 'all' ? '전학년' : esc(ev.targetGrade)}</span>
+              </div>
+              <div style="font-size:13px;color:var(--text-secondary);">
+                기간: <strong>${ev.startDate} (${Store.getDayName(ev.startDate)}) ~ ${ev.endDate} (${Store.getDayName(ev.endDate)})</strong> (${daySpan}일간)
+              </div>
+              <div style="font-size:12px;color:var(--text-muted);margin-top:3px;">
+                출석부 자동 인정결 <strong>${imp.affectedEntries}건</strong> (${imp.affectedCourses}개 강좌)${ev.docNo ? ` · 공문번호: ${esc(ev.docNo)}` : ''}${ev.note ? ` · ${esc(ev.note)}` : ''}
+              </div>
+            </div>
+            ${allowDel ? `<button type="button" class="btn btn-danger-outline btn-sm" data-school-del-event="${ev.id}">삭제(해제)</button>` : '<span class="badge badge-gray">타교 일정 참고</span>'}
+          </div>
+        `;
+      };
+
+      tabBody = `
+        <div class="rule-box info" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
+          <div>
+            <strong>시험기간 · 수학여행 · 체험학습 일괄 공결:</strong>
+            기간만 등록하면 해당 기간에 열리는 모든 공동교육과정 출석부에 우리 학교 학생이 자동으로 <strong>인정결</strong> 처리되고, 달력(다이어리)에도 공유됩니다.
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-tab-add-bulk-excused">+ 새 일괄 공결 등록</button>
+        </div>
+
+        <div class="section-header"><h3 class="section-title">${esc(selectedSchool)} 등록 공결 일정 (${mySchoolEvents.length}건)</h3></div>
+        <div class="student-manage-list" style="margin-bottom:20px;">
+          ${mySchoolEvents.map((ev) => renderEventCard(ev, true)).join('') || '<div class="empty-state">아직 등록된 시험기간·수학여행·체험학습 일괄 공결이 없습니다.<br/>상단 [+ 새 일괄 공결 등록] 버튼을 눌러 등록해 보세요.</div>'}
+        </div>
+
+        <div class="section-header"><h3 class="section-title">타교 등록 시험·행사 일정 참고 (${otherSchoolEvents.length}건)</h3></div>
+        <div class="student-manage-list">
+          ${otherSchoolEvents.map((ev) => renderEventCard(ev, false)).join('') || '<div class="empty-state">등록된 타교 일정이 없습니다.</div>'}
+        </div>
+      `;
     } else {
       // Students tab: search + course filter + pre-register absence / withdrawal
       const filteredStudents = schoolStudents.filter((st) => {
@@ -1364,8 +1812,11 @@ ${changeLine}■ 수업 장소: ${sess.location}
       <div class="page-head">
         <div>
           <h2 class="page-title">학교 담당자 · 기숙사 관리</h2>
-          <p class="page-desc">우리 학교 학생의 시간표 변동 확인, 기숙사 외출 일정, 사전 공결·결시 등록</p>
+          <p class="page-desc">우리 학교 학생의 시간표 변동 확인, 시험·수학여행 일괄 공결, 사전 결시 등록</p>
         </div>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-school-bulk-excused" style="min-height:38px;">
+          📝 + 시험·수학여행 일괄 공결
+        </button>
       </div>
 
       <div class="selector-bar">
@@ -1381,8 +1832,9 @@ ${changeLine}■ 수업 장소: ${sess.location}
             </select>
           </div>
           <div class="segmented-control">
-            <button type="button" class="seg-btn ${viewState.schoolTab === 'schedule' ? 'active' : ''}" data-school-tab="schedule">월간 달력 (일정)</button>
-            <button type="button" class="seg-btn ${viewState.schoolTab === 'students' ? 'active' : ''}" data-school-tab="students">학생 출결·결시 (${schoolStudents.length})</button>
+            <button type="button" class="seg-btn ${viewState.schoolTab === 'schedule' ? 'active' : ''}" data-school-tab="schedule">월간 달력</button>
+            <button type="button" class="seg-btn ${viewState.schoolTab === 'excused' ? 'active' : ''}" data-school-tab="excused">일괄 공결 (${mySchoolEvents.length})</button>
+            <button type="button" class="seg-btn ${viewState.schoolTab === 'students' ? 'active' : ''}" data-school-tab="students">학생 출결 (${schoolStudents.length})</button>
           </div>
         </div>
         <div class="chip-row">
@@ -1430,6 +1882,24 @@ ${changeLine}■ 수업 장소: ${sess.location}
         render();
       });
     });
+    document.getElementById('btn-school-bulk-excused')?.addEventListener('click', () => {
+      openBulkExcusedModal(selectedSchool);
+    });
+    document.getElementById('btn-tab-add-bulk-excused')?.addEventListener('click', () => {
+      openBulkExcusedModal(selectedSchool);
+    });
+    mainEl.querySelectorAll('[data-school-del-event]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const ev = (state.schoolEvents || []).find((e) => e.id === btn.dataset.schoolDelEvent);
+        if (!ev) return;
+        if (!confirm(`[${ev.school}] ${ev.title} 일괄 공결을 삭제하고 출석부 자동 공결을 해제할까요?`)) return;
+        Store.removeSchoolEvent(state, ev.id);
+        persist();
+        showToast('일괄 공결이 삭제되었습니다.');
+        render();
+      });
+    });
+
     mainEl.querySelectorAll('[data-school-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
         viewState.schoolTab = btn.dataset.schoolTab;
@@ -1641,9 +2111,11 @@ ${changeLine}■ 수업 장소: ${sess.location}
             `;
           }
 
-          const preNotice = (rec && rec.source === 'school')
+          const isSchoolPreReg = rec && (rec.source === 'school' || rec.source === 'school-event');
+          const preLabel = rec?.source === 'school-event' ? '학교 일괄공결' : '학교 사전등록';
+          const preNotice = isSchoolPreReg
             ? `<div class="prereg-notice ${rec.status === 'sick' ? 'is-sick' : rec.status === 'unexcused' ? 'is-unexcused' : ''}">
-                 <span><strong>학교 사전등록 (${STATUS_META[rec.status].short}):</strong> ${esc(rec.note || '사유 등록됨')}${rec.docNo ? ` [${esc(rec.docNo)}]` : ''}</span>
+                 <span><strong>${preLabel} (${STATUS_META[rec.status].short}):</strong> ${esc(rec.note || '사유 등록됨')}${rec.docNo ? ` [${esc(rec.docNo)}]` : ''}</span>
                </div>`
             : (rec && rec.note
                 ? `<div style="font-size:11.5px;color:var(--text-secondary);">메모: ${esc(rec.note)}</div>`
@@ -1751,7 +2223,8 @@ ${changeLine}■ 수업 장소: ${sess.location}
       if (updated === 0) {
         // If all were already marked, confirm setting all non-school-prereg to present
         activeStudents.forEach((stu) => {
-          if (sessionAtt[stu.id]?.source !== 'school') {
+          const src = sessionAtt[stu.id]?.source;
+          if (src !== 'school' && src !== 'school-event') {
             sessionAtt[stu.id] = { status: 'present', note: '', source: 'instructor', docNo: '', updatedAt: new Date().toLocaleString('ko-KR') };
           }
         });
@@ -2078,7 +2551,13 @@ ${changeLine}■ 수업 장소: ${sess.location}
 
           <div class="form-group">
             <label class="form-label" for="abs-reason">상세 사유 / 메모</label>
-            <textarea id="abs-reason" class="textarea-control" placeholder="예: 전국대회 출전 공문 예정 / 고열로 병원 진료 / 타교 전출">${esc(initialType === 'withdrawn' ? stu.statusNote : (existingRec?.note || ''))}</textarea>
+            <div class="preset-chip-grid" style="margin-bottom:6px;">
+              <button type="button" class="preset-chip" data-abs-preset="시험기간 (지필고사)">시험기간</button>
+              <button type="button" class="preset-chip" data-abs-preset="수학여행">수학여행</button>
+              <button type="button" class="preset-chip" data-abs-preset="현장체험학습">체험학습</button>
+              <button type="button" class="preset-chip" data-abs-preset="공식 대회·학교행사 출전">공식행사</button>
+            </div>
+            <textarea id="abs-reason" class="textarea-control" placeholder="예: 1차 지필고사 / 수학여행 / 현장체험학습 / 고열로 병원 진료">${esc(initialType === 'withdrawn' ? stu.statusNote : (existingRec?.note || ''))}</textarea>
           </div>
 
           <div class="modal-footer">
@@ -2095,6 +2574,13 @@ ${changeLine}■ 수업 장소: ${sess.location}
     document.getElementById('modal-cancel-btn')?.addEventListener('click', closeModal);
 
     const typeSel = document.getElementById('abs-type');
+    modalRoot.querySelectorAll('[data-abs-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.getElementById('abs-reason').value = btn.dataset.absPreset;
+        typeSel.value = 'excused';
+        typeSel.dispatchEvent(new Event('change'));
+      });
+    });
     typeSel.addEventListener('change', () => {
       const v = typeSel.value;
       document.getElementById('abs-sick-warning').classList.toggle('hidden', v !== 'sick');
@@ -2566,14 +3052,6 @@ ${changeLine}■ 수업 장소: ${sess.location}
     if (e.key === 'Escape') {
       closeSchoolDropdown();
       modalRoot.classList.add('hidden');
-    }
-  });
-
-  document.getElementById('btn-reset-demo')?.addEventListener('click', () => {
-    if (confirm('프로토타입 데이터를 초기 상태(2027-1 명단 및 데모 기록)로 복원할까요?')) {
-      state = Store.resetState();
-      showToast('초기 데이터로 복원되었습니다.');
-      render();
     }
   });
 
