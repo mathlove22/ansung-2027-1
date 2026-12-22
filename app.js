@@ -41,7 +41,7 @@
     calSelectedDate: '2027-04-27',
 
     printCourseId: null,
-    printSigMode: 'blank', // 'blank' (수기 서명칸 권장) | 'digital' (전자서명 포함)
+    printSigMode: 'digital', // 'digital' (전자서명 기본 우선) | 'blank' (수기 서명칸)
     printOrientation: 'landscape' // 'landscape' | 'portrait'
   };
 
@@ -2152,28 +2152,29 @@ ${changeLine}■ 수업 장소: ${sess.location}
         }).join('')}
       </div>
 
-      <!-- Instructor Handwritten Signature Pad -->
+      <!-- Instructor Electronic Signature Pad (Balanced 2.2:1 Aspect Ratio) -->
       <section class="signature-card">
-        <div class="section-header" style="margin-bottom:4px;">
-          <h3 class="section-title">
-            <span>${activeSession.num}회차 강사 확인 서명 (터치·펜 수기 서명)</span>
-            ${activeSession.signature ? '<span class="badge badge-green">저장됨</span>' : '<span class="badge badge-gray">미서명</span>'}
-          </h3>
-        </div>
-        <p style="margin:0;font-size:12.5px;color:var(--text-secondary);">
-          수업 종료 후 손가락 또는 마우스로 서명해 두면 공식 출석부에 반영됩니다. (출력 시 빈 수기 서명칸으로 인쇄하여 자필 날인하는 모드도 지원합니다.)
-        </p>
-
-        <div class="sig-canvas-wrap">
-          <canvas id="sig-canvas" class="sig-canvas"></canvas>
-          <div id="sig-placeholder" class="sig-placeholder ${activeSession.signature ? 'hidden' : ''}">여기에 손가락이나 마우스로 서명하세요</div>
-        </div>
-
-        <div class="sig-actions">
-          <button type="button" class="btn btn-outline btn-sm" id="btn-sig-clear">서명 지우기</button>
-          <div style="display:flex;gap:8px;">
-            <button type="button" class="btn btn-soft btn-sm" data-action="open-print" data-course="${course.id}">공식 출석부 미리보기</button>
+        <div class="sig-info-col">
+          <div class="section-header" style="margin-bottom:0;">
+            <h3 class="section-title">
+              <span>${activeSession.num}회차 강사 전자 서명</span>
+              ${activeSession.signature ? '<span class="badge badge-green">저장됨</span>' : '<span class="badge badge-gray">미서명</span>'}
+            </h3>
+          </div>
+          <p style="margin:0;font-size:12.5px;color:var(--text-secondary);line-height:1.5;">
+            오른쪽 서명칸에 손가락·펜·마우스로 서명해 저장하면 공식 출석부 출력 시 <strong>전자 서명이 기본으로 자동 반영</strong>됩니다. (필요 시 수기 서명용 빈칸 출력도 전환 가능)
+          </p>
+          <div class="sig-actions">
             <button type="button" class="btn btn-primary btn-sm" id="btn-sig-save">✓ ${activeSession.num}회차 서명 저장</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-sig-clear">지우기</button>
+            <button type="button" class="btn btn-soft btn-sm" data-action="open-print" data-course="${course.id}">공식 출석부 출력</button>
+          </div>
+        </div>
+
+        <div class="sig-pad-col">
+          <div class="sig-canvas-wrap">
+            <canvas id="sig-canvas" class="sig-canvas"></canvas>
+            <div id="sig-placeholder" class="sig-placeholder ${activeSession.signature ? 'hidden' : ''}">여기에 서명하세요 (2.2:1 비율)</div>
           </div>
         </div>
       </section>
@@ -2275,8 +2276,10 @@ ${changeLine}■ 수업 장소: ${sess.location}
 
     const dpr = window.devicePixelRatio || 1;
     const rect = canvas.getBoundingClientRect();
-    canvas.width = Math.max(300, Math.floor(rect.width * dpr));
-    canvas.height = Math.max(140, Math.floor(rect.height * dpr));
+    const cssW = Math.max(240, rect.width || 340);
+    const cssH = Math.max(110, rect.height || Math.round(cssW / 2.2));
+    canvas.width = Math.round(cssW * dpr);
+    canvas.height = Math.round(cssH * dpr);
     const ctx = canvas.getContext('2d');
     ctx.scale(dpr, dpr);
     ctx.lineCap = 'round';
@@ -2290,7 +2293,7 @@ ${changeLine}■ 수업 장소: ${sess.location}
     if (session.signature) {
       const img = new Image();
       img.onload = () => {
-        ctx.drawImage(img, 0, 0, rect.width, rect.height);
+        ctx.drawImage(img, 0, 0, cssW, cssH);
       };
       img.src = session.signature;
     }
@@ -2694,12 +2697,15 @@ ${changeLine}■ 수업 장소: ${sess.location}
     const leftSess = sessions.slice(0, half);
     const rightSess = sessions.slice(half);
 
+    // Latest saved electronic signature for instructor approval box (when digital mode active)
+    const latestSig = [...sessions].reverse().find((s) => s.signature)?.signature || null;
+
     function renderSigCell(sess) {
       if (!sess) return '<td></td>';
       if (useDigitalSig && sess.signature) {
         return `<td class="sig-cell"><img src="${sess.signature}" alt="강사 서명" /></td>`;
       }
-      return `<td class="sig-cell" style="color:#d1d5db;font-size:8.5px;">(서명)</td>`;
+      return `<td class="sig-cell" style="color:#d1d5db;font-size:8.5px;">${useDigitalSig ? '(미서명)' : '(서명)'}</td>`;
     }
 
     const scheduleRowsHtml = leftSess.map((ls, i) => {
@@ -2818,7 +2824,12 @@ ${changeLine}■ 수업 장소: ${sess.location}
             <div class="doc-header" style="margin-bottom:8px;padding-bottom:6px;">
               <div class="doc-title-block">
                 <h2 style="font-size:15px;">2. 과목별 학생 출석부 — ${esc(course.name)} (${esc(course.hubSchool)} · ${esc(course.mode)})${studentChunks.length > 1 ? ` [${chunkIdx + 1}/${studentChunks.length}]` : ''}</h2>
-                <p>총 ${courseStudents.length}명 (${chunk.startIndex + 1}~${chunk.startIndex + chunk.items.length}번) · ${sessions.length}회차 (${course.totalHours}차시) · 담당강사: ${esc(course.instructor)} (${esc(course.instructorOrg)}) &nbsp; 서명: _______________</p>
+                <p style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                  <span>총 ${courseStudents.length}명 (${chunk.startIndex + 1}~${chunk.startIndex + chunk.items.length}번) · ${sessions.length}회차 (${course.totalHours}차시) · 담당강사: ${esc(course.instructor)} (${esc(course.instructorOrg)})</span>
+                  ${useDigitalSig && latestSig
+                    ? `<span style="display:inline-flex;align-items:center;gap:4px;">서명: <img src="${latestSig}" alt="강사 서명" style="height:20px;width:auto;object-fit:contain;vertical-align:middle;border-bottom:1px solid #9ca3af;" /></span>`
+                    : `<span>&nbsp; 서명: _______________</span>`}
+                </p>
               </div>
             </div>
 
@@ -2887,7 +2898,7 @@ ${changeLine}■ 수업 장소: ${sess.location}
                 <th>교 장</th>
               </tr>
               <tr>
-                <td>(서명)</td>
+                <td>${useDigitalSig && latestSig ? `<img src="${latestSig}" alt="강사 서명" style="max-height:30px;max-width:50px;object-fit:contain;display:block;margin:0 auto;" />` : '(서명)'}</td>
                 <td>(서명)</td>
                 <td>(서명)</td>
                 <td>(서명)</td>
