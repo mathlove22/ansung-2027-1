@@ -2152,29 +2152,34 @@ ${changeLine}■ 수업 장소: ${sess.location}
         }).join('')}
       </div>
 
-      <!-- Instructor Electronic Signature Pad (Balanced 2.2:1 Aspect Ratio) -->
+      <!-- Instructor Electronic Signature & Stamp Pad (Balanced 2.2:1 + Upload + Stamp Maker + Expand) -->
       <section class="signature-card">
         <div class="sig-info-col">
           <div class="section-header" style="margin-bottom:0;">
             <h3 class="section-title">
-              <span>${activeSession.num}회차 강사 전자 서명</span>
+              <span>${activeSession.num}회차 강사 전자 서명 · 도장</span>
               ${activeSession.signature ? '<span class="badge badge-green">저장됨</span>' : '<span class="badge badge-gray">미서명</span>'}
             </h3>
           </div>
           <p style="margin:0;font-size:12.5px;color:var(--text-secondary);line-height:1.5;">
-            오른쪽 서명칸에 손가락·펜·마우스로 서명해 저장하면 공식 출석부 출력 시 <strong>전자 서명이 기본으로 자동 반영</strong>됩니다. (필요 시 수기 서명용 빈칸 출력도 전환 가능)
+            직접 서명하거나 <strong>도장·서명 PNG 파일</strong>을 올리세요. 이름이 들어간 <strong>임시 도장</strong>을 바로 만들어 PNG로 내려받을 수도 있습니다.
           </p>
           <div class="sig-actions">
             <button type="button" class="btn btn-primary btn-sm" id="btn-sig-save">✓ ${activeSession.num}회차 서명 저장</button>
-            <button type="button" class="btn btn-outline btn-sm" id="btn-sig-clear">지우기</button>
-            <button type="button" class="btn btn-soft btn-sm" data-action="open-print" data-course="${course.id}">공식 출석부 출력</button>
+            <button type="button" class="btn btn-soft btn-sm" id="btn-sig-expand">🔍 크게 서명</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-sig-upload">🖼️ 도장·서명 PNG</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-stamp-maker">🔴 임시 도장 만들기</button>
+            ${course.savedStamp ? `<button type="button" class="btn btn-outline btn-sm" id="btn-apply-saved-stamp" style="border-color:#fca5a5;color:#b91c1c;">📌 내 도장 찍기</button>` : ''}
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-sig-clear">지우기</button>
           </div>
+          <input id="sig-file-input" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" />
         </div>
 
         <div class="sig-pad-col">
           <div class="sig-canvas-wrap">
+            <button type="button" class="sig-expand-badge" id="btn-sig-expand-corner" title="큰 화면으로 서명하기">🔍 확대</button>
             <canvas id="sig-canvas" class="sig-canvas"></canvas>
-            <div id="sig-placeholder" class="sig-placeholder ${activeSession.signature ? 'hidden' : ''}">여기에 서명하세요 (2.2:1 비율)</div>
+            <div id="sig-placeholder" class="sig-placeholder ${activeSession.signature ? 'hidden' : ''}">여기에 서명하거나 도장을 올리세요</div>
           </div>
         </div>
       </section>
@@ -2265,11 +2270,24 @@ ${changeLine}■ 수업 장소: ${sess.location}
     });
 
     bindCommonJumpActions();
-    initSignaturePad(course.id, activeSession);
+    initSignaturePad(course, activeSession);
   }
 
-  // ---------- HTML5 Touch & Mouse Signature Pad ----------
-  function initSignaturePad(courseId, session) {
+  // Helper: Draw any signature or square/oval stamp centered with preserved aspect ratio
+  function drawImageContain(ctx, img, boxW, boxH, pad) {
+    const p = pad || 8;
+    const availW = Math.max(10, boxW - p * 2);
+    const availH = Math.max(10, boxH - p * 2);
+    const scale = Math.min(availW / img.width, availH / img.height);
+    const dw = img.width * scale;
+    const dh = img.height * scale;
+    const dx = (boxW - dw) / 2;
+    const dy = (boxH - dh) / 2;
+    ctx.drawImage(img, dx, dy, dw, dh);
+  }
+
+  // ---------- HTML5 Touch & Mouse Signature Pad + PNG Upload + Stamp Maker + Enlarge ----------
+  function initSignaturePad(course, session) {
     const canvas = document.getElementById('sig-canvas');
     const placeholder = document.getElementById('sig-placeholder');
     if (!canvas) return;
@@ -2289,11 +2307,13 @@ ${changeLine}■ 수업 장소: ${sess.location}
 
     let drawing = false;
     let hasInk = Boolean(session.signature);
+    let dirtyDrawn = false;
 
     if (session.signature) {
       const img = new Image();
       img.onload = () => {
-        ctx.drawImage(img, 0, 0, cssW, cssH);
+        ctx.clearRect(0, 0, cssW, cssH);
+        drawImageContain(ctx, img, cssW, cssH, 6);
       };
       img.src = session.signature;
     }
@@ -2308,6 +2328,7 @@ ${changeLine}■ 수업 장소: ${sess.location}
       canvas.setPointerCapture(e.pointerId);
       drawing = true;
       hasInk = true;
+      dirtyDrawn = true;
       placeholder?.classList.add('hidden');
       const p = getPos(e);
       ctx.beginPath();
@@ -2331,8 +2352,9 @@ ${changeLine}■ 수업 장소: ${sess.location}
     canvas.addEventListener('pointercancel', endDraw);
 
     document.getElementById('btn-sig-clear')?.addEventListener('click', () => {
-      ctx.clearRect(0, 0, rect.width, rect.height);
+      ctx.clearRect(0, 0, cssW, cssH);
       hasInk = false;
+      dirtyDrawn = false;
       session.signature = null;
       placeholder?.classList.remove('hidden');
       persist();
@@ -2342,12 +2364,381 @@ ${changeLine}■ 수업 장소: ${sess.location}
 
     document.getElementById('btn-sig-save')?.addEventListener('click', () => {
       if (!hasInk) {
-        showToast('먼저 서명란에 손가락이나 마우스로 서명해 주세요.');
+        showToast('먼저 서명란에 서명하거나 도장 PNG를 올려 주세요.');
+        return;
+      }
+      if (dirtyDrawn || !session.signature) {
+        session.signature = canvas.toDataURL('image/png');
+      }
+      persist();
+      showToast(`${session.num}회차 강사 서명이 저장되었습니다.`);
+      render();
+    });
+
+    // Enlarged Signature Pad Modal (for Smartphone & Tablet!)
+    const openExpand = () => openLargeSignatureModal(course, session);
+    document.getElementById('btn-sig-expand')?.addEventListener('click', openExpand);
+    document.getElementById('btn-sig-expand-corner')?.addEventListener('click', openExpand);
+
+    // PNG Stamp / Signature File Upload
+    const fileInput = document.getElementById('sig-file-input');
+    document.getElementById('btn-sig-upload')?.addEventListener('click', () => fileInput?.click());
+    fileInput?.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      if (file.size > 3 * 1024 * 1024) {
+        showToast('이미지 파일은 3MB 이하로 올려 주세요.');
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          // Downscale very large images cleanly to max 420px while keeping transparency & aspect ratio
+          const maxDim = 420;
+          const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+          const outW = Math.max(1, Math.round(img.width * scale));
+          const outH = Math.max(1, Math.round(img.height * scale));
+          const off = document.createElement('canvas');
+          off.width = outW;
+          off.height = outH;
+          const octx = off.getContext('2d');
+          octx.drawImage(img, 0, 0, outW, outH);
+          const dataUrl = off.toDataURL('image/png');
+
+          session.signature = dataUrl;
+          course.savedStamp = dataUrl;
+          persist();
+          showToast(`${session.num}회차 도장·서명 PNG가 적용되고 기본 도장으로 저장되었습니다.`);
+          render();
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    // One-tap re-stamp with saved stamp
+    document.getElementById('btn-apply-saved-stamp')?.addEventListener('click', () => {
+      if (!course.savedStamp) return;
+      session.signature = course.savedStamp;
+      persist();
+      showToast(`${session.num}회차에 저장된 내 도장/서명을 찍었습니다.`);
+      render();
+    });
+
+    // Korean Temporary Stamp Generator Modal
+    document.getElementById('btn-stamp-maker')?.addEventListener('click', () => {
+      openStampGeneratorModal(course, session);
+    });
+  }
+
+  // =========================================================================
+  // MODAL 5: 태블릿·스마트폰용 확대 전자 서명 패드
+  // =========================================================================
+  function openLargeSignatureModal(course, session) {
+    modalRoot.innerHTML = `
+      <div class="modal-panel sig-modal-panel">
+        <div class="modal-header">
+          <div>
+            <h3 class="modal-title">${esc(course.name)} · ${session.num}회차 크게 서명하기</h3>
+            <div style="font-size:12.5px;color:var(--text-secondary);margin-top:2px;">
+              태블릿 펜·손가락·마우스로 넉넉한 화면에서 편하게 서명하세요.
+            </div>
+          </div>
+          <button type="button" class="modal-close" id="modal-close-btn" aria-label="닫기">&times;</button>
+        </div>
+
+        <div class="sig-large-wrap">
+          <canvas id="sig-large-canvas" class="sig-canvas"></canvas>
+          <div id="sig-large-placeholder" class="sig-placeholder ${session.signature ? 'hidden' : ''}">여기에 크게 서명하세요</div>
+        </div>
+
+        <div class="modal-footer" style="justify-content:space-between;flex-wrap:wrap;">
+          <button type="button" class="btn btn-outline" id="btn-large-sig-clear">지우기</button>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="btn btn-ghost" id="modal-cancel-btn">취소</button>
+            <button type="button" class="btn btn-primary" id="btn-large-sig-save">✓ 서명 완료 및 저장</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    modalRoot.classList.remove('hidden');
+    const closeModal = () => modalRoot.classList.add('hidden');
+    document.getElementById('modal-close-btn')?.addEventListener('click', closeModal);
+    document.getElementById('modal-cancel-btn')?.addEventListener('click', closeModal);
+
+    const canvas = document.getElementById('sig-large-canvas');
+    const ph = document.getElementById('sig-large-placeholder');
+    const dpr = window.devicePixelRatio || 1;
+    const rect = canvas.getBoundingClientRect();
+    const cssW = Math.max(300, rect.width || 640);
+    const cssH = Math.max(180, rect.height || 320);
+    canvas.width = Math.round(cssW * dpr);
+    canvas.height = Math.round(cssH * dpr);
+
+    const ctx = canvas.getContext('2d');
+    ctx.scale(dpr, dpr);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 3.6;
+    ctx.strokeStyle = '#111827';
+
+    let drawing = false;
+    let hasInk = Boolean(session.signature);
+
+    if (session.signature) {
+      const img = new Image();
+      img.onload = () => drawImageContain(ctx, img, cssW, cssH, 14);
+      img.src = session.signature;
+    }
+
+    const getPos = (e) => {
+      const r = canvas.getBoundingClientRect();
+      return { x: e.clientX - r.left, y: e.clientY - r.top };
+    };
+
+    canvas.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      canvas.setPointerCapture(e.pointerId);
+      drawing = true;
+      hasInk = true;
+      ph?.classList.add('hidden');
+      const p = getPos(e);
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if (!drawing) return;
+      e.preventDefault();
+      const p = getPos(e);
+      ctx.lineTo(p.x, p.y);
+      ctx.stroke();
+    });
+    const endDraw = () => {
+      if (!drawing) return;
+      drawing = false;
+      ctx.closePath();
+    };
+    canvas.addEventListener('pointerup', endDraw);
+    canvas.addEventListener('pointercancel', endDraw);
+
+    document.getElementById('btn-large-sig-clear')?.addEventListener('click', () => {
+      ctx.clearRect(0, 0, cssW, cssH);
+      hasInk = false;
+      ph?.classList.remove('hidden');
+    });
+
+    document.getElementById('btn-large-sig-save')?.addEventListener('click', () => {
+      if (!hasInk) {
+        showToast('먼저 서명을 입력해 주세요.');
         return;
       }
       session.signature = canvas.toDataURL('image/png');
+      course.savedStamp = session.signature;
       persist();
-      showToast(`${session.num}회차 강사 서명이 저장되었습니다.`);
+      closeModal();
+      showToast(`${session.num}회차 확대 서명이 저장되었습니다.`);
+      render();
+    });
+  }
+
+  // =========================================================================
+  // MODAL 6: 강사 임시 도장 생성기 (투명 PNG 생성 + 다운로드 + 바로 적용)
+  // =========================================================================
+  function generateKoreanStampDataUrl(rawName, shape) {
+    const clean = (rawName || '강사').replace(/\s+/g, '').slice(0, 4);
+    const chars = Array.from(clean);
+    const red = '#d62828';
+    const fontFamily = '"Batang", "Gungsuh", "AppleMyungjo", "Nanum Myeongjo", "Malgun Gothic", serif';
+
+    const isOval = shape === 'oval';
+    const w = isOval ? 200 : 280;
+    const h = 280;
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d');
+    ctx.clearRect(0, 0, w, h);
+
+    ctx.strokeStyle = red;
+    ctx.fillStyle = red;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    if (shape === 'oval') {
+      // Classic Korean vertical oval stamp (막도장)
+      ctx.lineWidth = 10;
+      ctx.beginPath();
+      ctx.ellipse(w / 2, h / 2, w / 2 - 12, h / 2 - 12, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      const count = chars.length;
+      const fontSize = count <= 2 ? 78 : count === 3 ? 64 : 50;
+      ctx.font = `900 ${fontSize}px ${fontFamily}`;
+      const span = count <= 2 ? 120 : count === 3 ? 164 : 186;
+      const startY = h / 2 - span / 2 + (span / (count * 2));
+      const stepY = span / count;
+      chars.forEach((ch, i) => {
+        ctx.fillText(ch, w / 2, startY + i * stepY);
+      });
+    } else if (shape === 'circle') {
+      // Classic round red seal with 2x2 layout (adds '인' for 3-char names)
+      const r = w / 2 - 12;
+      ctx.lineWidth = 11;
+      ctx.beginPath();
+      ctx.arc(w / 2, h / 2, r, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(w / 2, h / 2, r - 9, 0, Math.PI * 2);
+      ctx.stroke();
+
+      const gridChars = chars.length === 3 ? [chars[0], chars[1], chars[2], '인']
+        : chars.length === 2 ? [chars[0], chars[1]]
+        : chars.length === 1 ? [chars[0], '인']
+        : chars.slice(0, 4);
+
+      if (gridChars.length === 2) {
+        ctx.font = `900 84px ${fontFamily}`;
+        ctx.fillText(gridChars[0], w / 2, h / 2 - 48);
+        ctx.fillText(gridChars[1], w / 2, h / 2 + 48);
+      } else {
+        ctx.font = `900 72px ${fontFamily}`;
+        const off = 46;
+        ctx.fillText(gridChars[0], w / 2 - off, h / 2 - off + 2);
+        ctx.fillText(gridChars[1], w / 2 + off, h / 2 - off + 2);
+        ctx.fillText(gridChars[2], w / 2 - off, h / 2 + off + 2);
+        ctx.fillText(gridChars[3], w / 2 + off, h / 2 + off + 2);
+      }
+    } else {
+      // Traditional rounded square red seal (사각 직인)
+      const pad = 16;
+      const size = w - pad * 2;
+      const rad = 20;
+      ctx.lineWidth = 11;
+      ctx.beginPath();
+      ctx.moveTo(pad + rad, pad);
+      ctx.lineTo(pad + size - rad, pad);
+      ctx.quadraticCurveTo(pad + size, pad, pad + size, pad + rad);
+      ctx.lineTo(pad + size, pad + size - rad);
+      ctx.quadraticCurveTo(pad + size, pad + size, pad + size - rad, pad + size);
+      ctx.lineTo(pad + rad, pad + size);
+      ctx.quadraticCurveTo(pad, pad + size, pad, pad + size - rad);
+      ctx.lineTo(pad, pad + rad);
+      ctx.quadraticCurveTo(pad, pad, pad + rad, pad);
+      ctx.closePath();
+      ctx.stroke();
+
+      const gridChars = chars.length === 3 ? [chars[0], chars[1], chars[2], '인']
+        : chars.length === 2 ? [chars[0], chars[1], '', '']
+        : chars.length === 1 ? [chars[0], '인']
+        : chars.slice(0, 4);
+
+      if (chars.length <= 2) {
+        ctx.font = `900 88px ${fontFamily}`;
+        ctx.fillText(gridChars[0], w / 2, h / 2 - 48);
+        if (gridChars[1]) ctx.fillText(gridChars[1], w / 2, h / 2 + 48);
+      } else {
+        ctx.font = `900 78px ${fontFamily}`;
+        const off = 50;
+        ctx.fillText(gridChars[0], w / 2 - off, h / 2 - off + 2);
+        ctx.fillText(gridChars[1], w / 2 + off, h / 2 - off + 2);
+        ctx.fillText(gridChars[2], w / 2 - off, h / 2 + off + 2);
+        ctx.fillText(gridChars[3], w / 2 + off, h / 2 + off + 2);
+      }
+    }
+
+    return c.toDataURL('image/png');
+  }
+
+  function openStampGeneratorModal(course, session) {
+    let curShape = 'oval';
+    const defaultName = (course.instructor || '').replace(/\s*(강사|교사|선생님).*$/, '').trim() || '홍길동';
+    let curDataUrl = generateKoreanStampDataUrl(defaultName, curShape);
+
+    modalRoot.innerHTML = `
+      <div class="modal-panel" style="max-width:440px;">
+        <div class="modal-header">
+          <div>
+            <h3 class="modal-title">임시 도장 만들기 (투명 PNG)</h3>
+            <div style="font-size:12.5px;color:var(--text-secondary);margin-top:2px;">
+              이름을 입력하면 투명 배경 도장 이미지를 바로 생성합니다.
+            </div>
+          </div>
+          <button type="button" class="modal-close" id="modal-close-btn" aria-label="닫기">&times;</button>
+        </div>
+
+        <div class="stamp-preview-stage">
+          <img id="stamp-preview-img" src="${curDataUrl}" alt="생성된 도장 미리보기" />
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="stamp-name-input">도장에 넣을 이름 (2~4자)</label>
+          <input id="stamp-name-input" class="input-control" type="text" maxlength="4" value="${esc(defaultName)}" placeholder="예: 홍길동" />
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">도장 모양 선택</label>
+          <div class="preset-chip-grid" id="stamp-shape-chips">
+            <button type="button" class="preset-chip active" data-stamp-shape="oval">타원형 (막도장)</button>
+            <button type="button" class="preset-chip" data-stamp-shape="circle">원형 (2×2 인)</button>
+            <button type="button" class="preset-chip" data-stamp-shape="square">사각형 (직인)</button>
+          </div>
+        </div>
+
+        <div class="modal-footer" style="justify-content:space-between;flex-wrap:wrap;">
+          <button type="button" class="btn btn-outline btn-sm" id="btn-download-stamp">⬇ PNG 다운로드</button>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="btn btn-ghost btn-sm" id="modal-cancel-btn">닫기</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-apply-stamp">✓ 서명칸에 바로 적용</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    modalRoot.classList.remove('hidden');
+    const closeModal = () => modalRoot.classList.add('hidden');
+    document.getElementById('modal-close-btn')?.addEventListener('click', closeModal);
+    document.getElementById('modal-cancel-btn')?.addEventListener('click', closeModal);
+
+    const nameInput = document.getElementById('stamp-name-input');
+    const previewImg = document.getElementById('stamp-preview-img');
+
+    function refreshStamp() {
+      const nameVal = nameInput.value.trim() || '도장';
+      curDataUrl = generateKoreanStampDataUrl(nameVal, curShape);
+      previewImg.src = curDataUrl;
+    }
+
+    nameInput?.addEventListener('input', refreshStamp);
+    modalRoot.querySelectorAll('[data-stamp-shape]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        curShape = btn.dataset.stampShape;
+        modalRoot.querySelectorAll('[data-stamp-shape]').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        refreshStamp();
+      });
+    });
+
+    document.getElementById('btn-download-stamp')?.addEventListener('click', () => {
+      const cleanName = (nameInput.value.trim() || '강사').replace(/[^\w가-힣]/g, '');
+      const a = document.createElement('a');
+      a.href = curDataUrl;
+      a.download = `${cleanName}_도장.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      showToast(`${cleanName}_도장.png 파일이 다운로드되었습니다.`);
+    });
+
+    document.getElementById('btn-apply-stamp')?.addEventListener('click', () => {
+      session.signature = curDataUrl;
+      course.savedStamp = curDataUrl;
+      persist();
+      closeModal();
+      showToast(`${session.num}회차에 임시 도장이 적용되었으며, 다른 회차에서도 '내 도장 찍기'로 바로 사용할 수 있습니다.`);
       render();
     });
   }
