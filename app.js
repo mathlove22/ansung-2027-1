@@ -2544,55 +2544,114 @@ ${changeLine}■ 수업 장소: ${sess.location}
   }
 
   // =========================================================================
-  // MODAL 6: 강사 임시 도장 생성기 (투명 PNG 생성 + 다운로드 + 바로 적용)
+  // MODAL 6: 강사 임시 도장 생성기 (진짜 인주 질감·노이즈·기울기 + 투명 PNG)
   // =========================================================================
-  function generateKoreanStampDataUrl(rawName, shape) {
+  function generateKoreanStampDataUrl(rawName, shape, seed, roughness) {
     const clean = (rawName || '강사').replace(/\s+/g, '').slice(0, 4);
     const chars = Array.from(clean);
-    const red = '#d62828';
-    const fontFamily = '"Batang", "Gungsuh", "AppleMyungjo", "Nanum Myeongjo", "Malgun Gothic", serif';
+    const fontFamily = '"Gungsuh", "GungsuhChe", "Batang", "HCR Batang", "AppleMyungjo", "Nanum Myeongjo", serif';
+    const inkLevel = typeof roughness === 'number' ? roughness : 1; // 0.6 (진하게) | 1.0 (자연스럽게) | 1.45 (거칠게)
+
+    // Deterministic PRNG so same seed = stable preview, "다시 찍기" = new organic press!
+    let s = (seed || 1337) >>> 0;
+    const rand = () => {
+      s = (Math.imul(1664525, s) + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
 
     const isOval = shape === 'oval';
-    const w = isOval ? 200 : 280;
-    const h = 280;
+    const w = isOval ? 216 : 292;
+    const h = 292;
     const c = document.createElement('canvas');
     c.width = w;
     c.height = h;
     const ctx = c.getContext('2d');
     ctx.clearRect(0, 0, w, h);
 
-    ctx.strokeStyle = red;
-    ctx.fillStyle = red;
+    // Subtle organic hand-pressed tilt (-3.2deg ~ +3.2deg)
+    const tiltDeg = (rand() - 0.5) * 6.4;
+    ctx.save();
+    ctx.translate(w / 2, h / 2);
+    ctx.rotate((tiltDeg * Math.PI) / 180);
+    ctx.translate(-w / 2, -h / 2);
+
+    // Rich vermilion 인주 gradient (slight uneven hand pressure across stamp face)
+    const gx0 = w * (0.1 + rand() * 0.25);
+    const gy0 = h * (0.1 + rand() * 0.25);
+    const gx1 = w * (0.7 + rand() * 0.25);
+    const gy1 = h * (0.7 + rand() * 0.25);
+    const inkGrad = ctx.createLinearGradient(gx0, gy0, gx1, gy1);
+    inkGrad.addColorStop(0, '#c81d18');
+    inkGrad.addColorStop(0.5, '#d9261e');
+    inkGrad.addColorStop(1, '#b41915');
+
+    ctx.strokeStyle = inkGrad;
+    ctx.fillStyle = inkGrad;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
+    // Slight ink bleed halo on paper
+    ctx.shadowColor = 'rgba(198, 28, 22, 0.35)';
+    ctx.shadowBlur = 1.4;
+
+    // Helper for slightly hand-carved organic jittered strokes
+    function drawOrganicText(ch, x, y, fontSize, scaleX, scaleY) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(scaleX || 1, scaleY || 1);
+      ctx.font = `900 ${fontSize}px ${fontFamily}`;
+      // Double micro-pass simulates carved wood/rubber ink spread
+      ctx.fillText(ch, 0, 0);
+      ctx.lineWidth = Math.max(1.2, fontSize * 0.022);
+      ctx.strokeText(ch, (rand() - 0.5) * 0.8, (rand() - 0.5) * 0.8);
+      ctx.restore();
+    }
 
     if (shape === 'oval') {
-      // Classic Korean vertical oval stamp (막도장)
-      ctx.lineWidth = 10;
+      // Classic Korean vertical oval stamp (막도장) with subtly hand-carved wobble
+      const rx = w / 2 - 16;
+      const ry = h / 2 - 16;
+      ctx.lineWidth = 10.5;
       ctx.beginPath();
-      ctx.ellipse(w / 2, h / 2, w / 2 - 12, h / 2 - 12, 0, 0, Math.PI * 2);
+      const steps = 72;
+      for (let i = 0; i <= steps; i++) {
+        const ang = (i / steps) * Math.PI * 2;
+        const wob = (Math.sin(ang * 5 + s) * 0.9 + (rand() - 0.5) * 1.1);
+        const px = w / 2 + (rx + wob) * Math.cos(ang);
+        const py = h / 2 + (ry + wob) * Math.sin(ang);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
       ctx.stroke();
 
       const count = chars.length;
       const fontSize = count <= 2 ? 78 : count === 3 ? 64 : 50;
-      ctx.font = `900 ${fontSize}px ${fontFamily}`;
-      const span = count <= 2 ? 120 : count === 3 ? 164 : 186;
+      const span = count <= 2 ? 124 : count === 3 ? 168 : 190;
       const startY = h / 2 - span / 2 + (span / (count * 2));
       const stepY = span / count;
       chars.forEach((ch, i) => {
-        ctx.fillText(ch, w / 2, startY + i * stepY);
+        drawOrganicText(ch, w / 2 + (rand() - 0.5) * 1.2, startY + i * stepY, fontSize, 0.92, 1.06);
       });
     } else if (shape === 'circle') {
-      // Classic round red seal with 2x2 layout (adds '인' for 3-char names)
-      const r = w / 2 - 12;
+      // Classic round red seal with subtle carved wobble + inner ring
+      const r = w / 2 - 16;
       ctx.lineWidth = 11;
       ctx.beginPath();
-      ctx.arc(w / 2, h / 2, r, 0, Math.PI * 2);
+      const steps = 80;
+      for (let i = 0; i <= steps; i++) {
+        const ang = (i / steps) * Math.PI * 2;
+        const wob = Math.sin(ang * 7 + s) * 0.8 + (rand() - 0.5) * 1.1;
+        const px = w / 2 + (r + wob) * Math.cos(ang);
+        const py = h / 2 + (r + wob) * Math.sin(ang);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
       ctx.stroke();
 
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.arc(w / 2, h / 2, r - 9, 0, Math.PI * 2);
+      ctx.arc(w / 2, h / 2, r - 9.5, 0, Math.PI * 2);
       ctx.stroke();
 
       const gridChars = chars.length === 3 ? [chars[0], chars[1], chars[2], '인']
@@ -2601,22 +2660,20 @@ ${changeLine}■ 수업 장소: ${sess.location}
         : chars.slice(0, 4);
 
       if (gridChars.length === 2) {
-        ctx.font = `900 84px ${fontFamily}`;
-        ctx.fillText(gridChars[0], w / 2, h / 2 - 48);
-        ctx.fillText(gridChars[1], w / 2, h / 2 + 48);
+        drawOrganicText(gridChars[0], w / 2, h / 2 - 48, 84, 0.94, 1.04);
+        drawOrganicText(gridChars[1], w / 2, h / 2 + 48, 84, 0.94, 1.04);
       } else {
-        ctx.font = `900 72px ${fontFamily}`;
         const off = 46;
-        ctx.fillText(gridChars[0], w / 2 - off, h / 2 - off + 2);
-        ctx.fillText(gridChars[1], w / 2 + off, h / 2 - off + 2);
-        ctx.fillText(gridChars[2], w / 2 - off, h / 2 + off + 2);
-        ctx.fillText(gridChars[3], w / 2 + off, h / 2 + off + 2);
+        drawOrganicText(gridChars[0], w / 2 - off, h / 2 - off + 2, 72, 0.92, 1.04);
+        drawOrganicText(gridChars[1], w / 2 + off, h / 2 - off + 2, 72, 0.92, 1.04);
+        drawOrganicText(gridChars[2], w / 2 - off, h / 2 + off + 2, 72, 0.92, 1.04);
+        drawOrganicText(gridChars[3], w / 2 + off, h / 2 + off + 2, 72, 0.92, 1.04);
       }
     } else {
       // Traditional rounded square red seal (사각 직인)
-      const pad = 16;
+      const pad = 20;
       const size = w - pad * 2;
-      const rad = 20;
+      const rad = 18;
       ctx.lineWidth = 11;
       ctx.beginPath();
       ctx.moveTo(pad + rad, pad);
@@ -2637,41 +2694,132 @@ ${changeLine}■ 수업 장소: ${sess.location}
         : chars.slice(0, 4);
 
       if (chars.length <= 2) {
-        ctx.font = `900 88px ${fontFamily}`;
-        ctx.fillText(gridChars[0], w / 2, h / 2 - 48);
-        if (gridChars[1]) ctx.fillText(gridChars[1], w / 2, h / 2 + 48);
+        drawOrganicText(gridChars[0], w / 2, h / 2 - 48, 88, 0.94, 1.04);
+        if (gridChars[1]) drawOrganicText(gridChars[1], w / 2, h / 2 + 48, 88, 0.94, 1.04);
       } else {
-        ctx.font = `900 78px ${fontFamily}`;
         const off = 50;
-        ctx.fillText(gridChars[0], w / 2 - off, h / 2 - off + 2);
-        ctx.fillText(gridChars[1], w / 2 + off, h / 2 - off + 2);
-        ctx.fillText(gridChars[2], w / 2 - off, h / 2 + off + 2);
-        ctx.fillText(gridChars[3], w / 2 + off, h / 2 + off + 2);
+        drawOrganicText(gridChars[0], w / 2 - off, h / 2 - off + 2, 78, 0.92, 1.04);
+        drawOrganicText(gridChars[1], w / 2 + off, h / 2 - off + 2, 78, 0.92, 1.04);
+        drawOrganicText(gridChars[2], w / 2 - off, h / 2 + off + 2, 78, 0.92, 1.04);
+        drawOrganicText(gridChars[3], w / 2 + off, h / 2 + off + 2, 78, 0.92, 1.04);
       }
     }
+
+    ctx.restore();
+
+    // --- Realistic 인주 (Red Ink) Paper-Grain & Distress Texture Pass ---
+    // 1) Stamp-off micro dry-ink scratches & paper fiber pinholes via destination-out
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-out';
+
+    // Subtle dry-ink pressure blotches (larger soft irregular gaps like uneven stamp pad ink)
+    const blotchCount = Math.round(28 * inkLevel);
+    for (let i = 0; i < blotchCount; i++) {
+      const bx = rand() * w;
+      const by = rand() * h;
+      const br = 2.5 + rand() * 9.5;
+      ctx.fillStyle = `rgba(0,0,0,${(0.14 + rand() * 0.34) * Math.min(1.25, inkLevel)})`;
+      ctx.beginPath();
+      ctx.ellipse(bx, by, br, br * (0.45 + rand() * 0.8), rand() * Math.PI, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Fine paper-grain dry speckles (crisp 1~2.5px ink dropouts)
+    const speckCount = Math.round(520 * inkLevel);
+    for (let i = 0; i < speckCount; i++) {
+      const sx = rand() * w;
+      const sy = rand() * h;
+      const sr = 0.6 + rand() * 1.9;
+      ctx.fillStyle = `rgba(0,0,0,${0.22 + rand() * 0.65})`;
+      ctx.fillRect(sx, sy, sr, sr * (0.6 + rand() * 0.9));
+    }
+
+    // Tiny micro-scratches across border/strokes (like realistic carved rubber wear)
+    const scratchCount = Math.round(14 * inkLevel);
+    for (let i = 0; i < scratchCount; i++) {
+      const x1 = rand() * w;
+      const y1 = rand() * h;
+      const len = 6 + rand() * 16;
+      const ang = rand() * Math.PI * 2;
+      ctx.strokeStyle = `rgba(0,0,0,${0.25 + rand() * 0.45})`;
+      ctx.lineWidth = 0.8 + rand() * 1.4;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x1 + Math.cos(ang) * len, y1 + Math.sin(ang) * len);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // 2) Per-pixel subtle ink-density & paper-grain modulation on remaining ink pixels
+    const imgData = ctx.getImageData(0, 0, w, h);
+    const data = imgData.data;
+    // Precompute coarse 16x16 value noise grid for organic pressure clouding
+    const gridN = 18;
+    const noiseGrid = new Float32Array(gridN * gridN);
+    for (let i = 0; i < noiseGrid.length; i++) noiseGrid[i] = rand();
+
+    const sampleCoarse = (nx, ny) => {
+      const gx = nx * (gridN - 2);
+      const gy = ny * (gridN - 2);
+      const ix = gx | 0;
+      const iy = gy | 0;
+      const fx = gx - ix;
+      const fy = gy - iy;
+      const a = noiseGrid[iy * gridN + ix];
+      const b = noiseGrid[iy * gridN + ix + 1];
+      const c1 = noiseGrid[(iy + 1) * gridN + ix];
+      const d1 = noiseGrid[(iy + 1) * gridN + ix + 1];
+      return (a * (1 - fx) + b * fx) * (1 - fy) + (c1 * (1 - fx) + d1 * fx) * fy;
+    };
+
+    for (let y = 0; y < h; y++) {
+      const ny = y / h;
+      for (let x = 0; x < w; x++) {
+        const idx = (y * w + x) * 4;
+        const alpha = data[idx + 3];
+        if (alpha === 0) continue;
+
+        const coarse = sampleCoarse(x / w, ny);
+        const fine = rand();
+        // Combine uneven ink press + paper grain texture
+        const keepFactor = 1 - (0.36 * inkLevel * (1 - coarse)) - (0.24 * inkLevel * fine);
+        const newAlpha = Math.max(0, Math.min(255, Math.round(alpha * keepFactor)));
+        data[idx + 3] = newAlpha;
+
+        // Slight vermilion pigment shift where ink pools thicker vs thinner
+        if (coarse > 0.62) {
+          data[idx] = Math.max(155, data[idx] - 14);
+          data[idx + 1] = Math.max(15, data[idx + 1] - 6);
+        }
+      }
+    }
+    ctx.putImageData(imgData, 0, 0);
 
     return c.toDataURL('image/png');
   }
 
   function openStampGeneratorModal(course, session) {
     let curShape = 'oval';
+    let curRoughness = 1.0; // 0.6 (진하게) | 1.0 (자연스럽게) | 1.45 (빈티지/거칠게)
+    let curSeed = Math.floor(Math.random() * 900000) + 100000;
     const defaultName = (course.instructor || '').replace(/\s*(강사|교사|선생님).*$/, '').trim() || '홍길동';
-    let curDataUrl = generateKoreanStampDataUrl(defaultName, curShape);
+    let curDataUrl = generateKoreanStampDataUrl(defaultName, curShape, curSeed, curRoughness);
 
     modalRoot.innerHTML = `
-      <div class="modal-panel" style="max-width:440px;">
+      <div class="modal-panel" style="max-width:450px;">
         <div class="modal-header">
           <div>
-            <h3 class="modal-title">임시 도장 만들기 (투명 PNG)</h3>
+            <h3 class="modal-title">임시 도장 만들기 (인주 질감 PNG)</h3>
             <div style="font-size:12.5px;color:var(--text-secondary);margin-top:2px;">
-              이름을 입력하면 투명 배경 도장 이미지를 바로 생성합니다.
+              실제 인주로 찍은 듯한 자연스러운 번짐·노이즈·기울기를 적용해 생성합니다.
             </div>
           </div>
           <button type="button" class="modal-close" id="modal-close-btn" aria-label="닫기">&times;</button>
         </div>
 
-        <div class="stamp-preview-stage">
+        <div class="stamp-preview-stage" style="position:relative;">
           <img id="stamp-preview-img" src="${curDataUrl}" alt="생성된 도장 미리보기" />
+          <button type="button" class="sig-expand-badge" id="btn-restamp-noise" title="눌러서 인주 질감·각도 새로 찍기">🎲 다시 찍기</button>
         </div>
 
         <div class="form-group">
@@ -2680,11 +2828,20 @@ ${changeLine}■ 수업 장소: ${sess.location}
         </div>
 
         <div class="form-group">
-          <label class="form-label">도장 모양 선택</label>
+          <label class="form-label">도장 모양</label>
           <div class="preset-chip-grid" id="stamp-shape-chips">
             <button type="button" class="preset-chip active" data-stamp-shape="oval">타원형 (막도장)</button>
             <button type="button" class="preset-chip" data-stamp-shape="circle">원형 (2×2 인)</button>
             <button type="button" class="preset-chip" data-stamp-shape="square">사각형 (직인)</button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">인주 질감 (노이즈 강도)</label>
+          <div class="preset-chip-grid" id="stamp-rough-chips">
+            <button type="button" class="preset-chip" data-stamp-rough="0.55">인주 진하게</button>
+            <button type="button" class="preset-chip active" data-stamp-rough="1.0">자연스럽게 (권장)</button>
+            <button type="button" class="preset-chip" data-stamp-rough="1.45">거칠게 (빈티지)</button>
           </div>
         </div>
 
@@ -2708,7 +2865,7 @@ ${changeLine}■ 수업 장소: ${sess.location}
 
     function refreshStamp() {
       const nameVal = nameInput.value.trim() || '도장';
-      curDataUrl = generateKoreanStampDataUrl(nameVal, curShape);
+      curDataUrl = generateKoreanStampDataUrl(nameVal, curShape, curSeed, curRoughness);
       previewImg.src = curDataUrl;
     }
 
@@ -2720,6 +2877,20 @@ ${changeLine}■ 수업 장소: ${sess.location}
         btn.classList.add('active');
         refreshStamp();
       });
+    });
+
+    modalRoot.querySelectorAll('[data-stamp-rough]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        curRoughness = Number(btn.dataset.stampRough);
+        modalRoot.querySelectorAll('[data-stamp-rough]').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        refreshStamp();
+      });
+    });
+
+    document.getElementById('btn-restamp-noise')?.addEventListener('click', () => {
+      curSeed = Math.floor(Math.random() * 900000) + 100000;
+      refreshStamp();
     });
 
     document.getElementById('btn-download-stamp')?.addEventListener('click', () => {
